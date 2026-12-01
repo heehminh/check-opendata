@@ -8,13 +8,22 @@ import { SEVERITY_LABEL, SEVERITY_RANK } from "@/lib/labels";
 const PAGE = 300;
 const SEVERITIES: Severity[] = ["error", "warning", "info"];
 
+export interface CellFocus {
+  row: number; // 데이터 행 index
+  col: number | null; // null 이면 행 번호 열(행 전체)
+  label: string; // 예: '287행 · 주소'
+}
+
 interface Props {
   datasetId: number;
   data: IssuesResponse | undefined;
   onSelect: (issue: Issue) => void;
+  /** 표에서 선택한 셀. 지정되면 그 셀(과 그 행 전체)에 대한 이슈를 심각도·규칙 필터와 무관하게 모두 보여 준다 */
+  focus?: CellFocus | null;
+  onClearFocus?: () => void;
 }
 
-export function IssuePanel({ datasetId, data, onSelect }: Props) {
+export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: Props) {
   const { data: rules } = useRules();
   const ruleTitle = useMemo(() => new Map(rules?.map((r) => [r.code, r.title])), [rules]);
   const [severities, setSeverities] = useState<Set<Severity>>(new Set(["error", "warning"]));
@@ -39,15 +48,30 @@ export function IssuePanel({ datasetId, data, onSelect }: Props) {
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [active]);
 
+  const bySeverityThenRow = (a: Issue, b: Issue) =>
+    SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || (a.row_index ?? -1) - (b.row_index ?? -1);
+
+  const focused = useMemo(
+    () =>
+      focus
+        ? issues
+            .filter(
+              (i) =>
+                i.row_index === focus.row &&
+                (i.column_index === null || focus.col === null || i.column_index === focus.col),
+            )
+            .sort((a, b) => Number(a.dismissed) - Number(b.dismissed) || bySeverityThenRow(a, b))
+        : null,
+    [issues, focus],
+  );
+
   const filtered = useMemo(
     () =>
+      focused ??
       (showDismissed ? issues.filter((i) => i.dismissed) : active)
         .filter((i) => severities.has(i.severity) && (!rule || i.rule_code === rule))
-        .sort(
-          (a, b) =>
-            SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || (a.row_index ?? -1) - (b.row_index ?? -1),
-        ),
-    [issues, active, severities, rule, showDismissed],
+        .sort(bySeverityThenRow),
+    [focused, issues, active, severities, rule, showDismissed],
   );
 
   const toggle = (s: Severity) => {
@@ -79,6 +103,22 @@ export function IssuePanel({ datasetId, data, onSelect }: Props) {
     <aside className="issue-panel">
       <div className="issue-head">
         <h3>정합성 의심 항목</h3>
+        {focus && focused && (
+          <div className="focus-banner">
+            <span>
+              <strong>{focus.label}</strong> 의 의심 사유{" "}
+              <strong>{focused.filter((i) => !i.dismissed).length.toLocaleString("ko-KR")}건</strong>
+              {focused.some((i) => i.dismissed) && (
+                <span className="muted"> (검토해제 {focused.filter((i) => i.dismissed).length}건 포함 표시)</span>
+              )}
+            </span>
+            <button className="btn ghost small-btn" onClick={onClearFocus}>
+              전체 보기 ✕
+            </button>
+          </div>
+        )}
+        {!focus && (
+        <>
         <div className="sev-toggles" role="group" aria-label="심각도 필터">
           {SEVERITIES.map((s) => (
             <button
@@ -130,6 +170,8 @@ export function IssuePanel({ datasetId, data, onSelect }: Props) {
             </button>
           )}
         </div>
+        </>
+        )}
         {dismiss.error && <p className="error-text small">{dismiss.error.message}</p>}
         {Object.keys(truncated).length > 0 && (
           <p className="muted small">
@@ -142,7 +184,8 @@ export function IssuePanel({ datasetId, data, onSelect }: Props) {
       </div>
 
       {!data?.run && <p className="empty">아직 검증하지 않았습니다.</p>}
-      {data?.run && active.length === 0 && !showDismissed && (
+      {focus && focused?.length === 0 && <p className="empty">이 셀에는 의심 항목이 없습니다.</p>}
+      {!focus && data?.run && active.length === 0 && !showDismissed && (
         <p className="empty ok-text">확인이 필요한 항목이 없습니다 👍</p>
       )}
 

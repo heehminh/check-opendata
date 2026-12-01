@@ -23,6 +23,8 @@ def fingerprint(issue: IssueRecord, table: Table) -> str:
         parts.append(_SEP.join(c.strip() for c in table.rows[issue.row_index]))
     elif issue.row_index is None and issue.column_index is None:
         parts.append("file")
+    if issue.variant:  # 비어 있으면 붙이지 않아 기존 지문(이미 해제한 기록)과 호환
+        parts.append(issue.variant)
     return hashlib.sha1(_SEP.join(parts).encode("utf-8")).hexdigest()
 
 

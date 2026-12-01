@@ -55,6 +55,19 @@ def test_open_end_sentinel_and_2400() -> None:
     assert "9999-12-31 로 통일" in issues[0].message
 
 
+def test_multiple_problems_in_one_cell_are_all_reported() -> None:
+    from app.services.dismissal_service import fingerprint
+
+    table = read_csv(_csv('a,b\n" x  y ",1\n"ok\n\x01",2\n'))
+    issues = validate(table, Settings()).issues
+    cell0 = [i for i in issues if (i.row_index, i.column_index) == (0, 0) and i.rule_code == "V003"]
+    assert {i.message for i in cell0} == {"값 앞뒤에 공백이 있습니다.", "연속된 공백이 있습니다."}
+    cell1 = [i for i in issues if (i.row_index, i.column_index) == (1, 0) and i.rule_code == "S005"]
+    assert len(cell1) == 2  # 제어문자 + 줄바꿈
+    # 같은 셀·같은 규칙이어도 지문이 달라 각각 검토해제할 수 있다
+    assert fingerprint(cell0[0], table) != fingerprint(cell0[1], table)
+
+
 def test_code_column_mismatch_is_warning() -> None:
     body = "\n".join(str(3000 + i) for i in range(30))
     result = validate(read_csv(_csv("열차번호\n" + body + "\nP3092\n")), Settings())

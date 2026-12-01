@@ -61,7 +61,8 @@ def export_xlsx(table: Table, issues: Iterable[Issue], dismissed: set[str] | Non
             worst = min((Severity(i.severity) for i in found), key=_SEVERITY_ORDER.__getitem__)
             cell.fill = _FILL[worst]
             if comments_left > 0:
-                text = "\n".join(f"[{i.rule_code}] {i.message}" for i in found)
+                lines = [f"[{_SEVERITY_LABEL[Severity(i.severity)]}·{i.rule_code}] {i.message}" for i in found]
+                text = "\n".join([f"의심 사유 {len(found)}건", *lines] if len(found) > 1 else lines)
                 cell.comment = Comment(text[:1000], "정합성 검토")
                 comments_left -= 1
         return cell

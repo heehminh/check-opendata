@@ -211,7 +211,21 @@ input[type="search"].input { width: 240px; }
 .ag-theme-quartz .header-error { background: var(--error-bg); }
 .ag-theme-quartz .header-warning { background: var(--warning-bg); }
 .ag-theme-quartz .header-extra { background: #fbe0dd; font-style: italic; }
-.ag-tooltip { white-space: pre-line; max-width: 380px; font-size: 12px; }
+.ag-tooltip { white-space: pre-line; max-width: 420px; font-size: 12px; line-height: 1.5; }
+/* 한 셀에 의심 사유가 여러 건이면 개수 배지 */
+.ag-theme-quartz .cell-content { display: flex; align-items: center; gap: 6px; width: 100%; }
+.ag-theme-quartz .cell-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ag-theme-quartz .cell-badge {
+  flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--text); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+.ag-theme-quartz .cell-error .cell-badge { background: var(--error); }
+.ag-theme-quartz .cell-warning .cell-badge { background: var(--warning); }
+.ag-theme-quartz .cell-info .cell-badge { background: var(--info); }
+.focus-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 8px; background: var(--primary-weak); font-size: 13px;
+}
 
 /* 이슈 패널 */
 .issue-panel {

@@ -1,5 +1,5 @@
 import type { Issue, Severity } from "@/api/types";
-import { SEVERITY_RANK } from "@/lib/labels";
+import { SEVERITY_LABEL, SEVERITY_RANK } from "@/lib/labels";
 
 /** 이슈를 셀/행/열/파일 단위로 빠르게 찾기 위한 인덱스 */
 export interface IssueIndex {
@@ -52,7 +52,17 @@ export function worstSeverity(issues: Issue[] | undefined): Severity | null {
   );
 }
 
+/** 툴팁용 설명. 여러 건이면 '의심 사유 N건' 머리말과 함께 심각도 순으로 모두 나열 */
 export function describe(issues: Issue[] | undefined): string | undefined {
   if (!issues?.length) return undefined;
-  return issues.map((i) => `[${i.rule_code}] ${i.message}`).join("\n");
+  const lines = [...issues]
+    .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
+    .map((i) => `• [${SEVERITY_LABEL[i.severity]}·${i.rule_code}] ${i.message}`);
+  return issues.length > 1 ? [`의심 사유 ${issues.length}건`, ...lines].join("\n") : lines[0].slice(2);
+}
+
+/** 한 셀에 걸리는 이슈: 셀 단위 + 그 행 전체에 대한 이슈 */
+export function issuesForCell(index: IssueIndex, row: number, col: number | null): Issue[] {
+  const cell = col === null ? [] : (index.byCell.get(cellKey(row, col)) ?? []);
+  return [...cell, ...(index.byRow.get(row) ?? [])];
 }

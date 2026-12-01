@@ -1,0 +1,140 @@
+# 공공데이터 정합성 검토 서비스
+
+[한국철도공사 공공데이터 개방 목록](https://info.korail.com/info/publicData.do?key=2910)의 데이터를 자동으로 수집해 정합성을 검토하고, 웹 대시보드에서 **어디를 고쳐야 하는지** 보여 주는 서비스입니다. 지금은 **CSV**만 검토합니다.
+
+## 주요 기능
+
+- **목록 동기화와 변경 감지**: 코레일 목록 API에서 데이터셋과 수정일을 수집합니다.
+  - 처음 보는 데이터는 `미검토`로 등록됩니다.
+  - 검토한 뒤 포털 수정일이 바뀌면 `재검토필요`로 바뀝니다.
+- **자동 검토**: 공공데이터포털(data.go.kr)에서 원본 CSV를 내려받아 검증 규칙을 실행합니다.
+  - 검토가 끝나면 `최근 검토일`과 `검토 기준 수정일`을 기록합니다.
+  - 매일 03:00에 자동으로 실행되고, 대시보드에서 수동으로도 실행할 수 있습니다.
+- **원본확인필요 분류**: 아래 경우는 CSV 내용이 아니라 데이터 자체의 문제로 따로 분류합니다.
+  - 목록에는 CSV로 표기돼 있지만 포털에 파일이 없고 외부 링크로만 제공되는 경우
+  - 실제 파일이 다른 형식(예: xlsx)인 경우
+- **대시보드**: 상태별 현황, 오류가 많은 순으로 정렬한 목록, 작업 진행률을 보여 줍니다.
+- **상세 화면**
+  - 표에서 의심 셀을 색으로 표시합니다(빨강 오류 / 노랑 경고 / 파랑 참고). 마우스를 올리면 사유가 보입니다.
+  - 이슈 목록에서 항목을 클릭하면 해당 셀로 이동합니다.
+- **수정 방법 두 가지**: 어느 쪽이든 결과는 **수정본** 버전으로 저장되고(원본은 보존) 바로 재검증되며, 원본과 비교해 바뀐 셀을 볼 수 있습니다.
+  1. 화면의 표에서 바로 고치고 행을 삭제한 뒤 저장
+  2. **엑셀로 받기**(의심 셀에 배경색과 메모 포함) → 엑셀에서 수정 → **업로드**
+- **검토해제**: 담당자가 확인해 보니 문제가 아닌 항목은 체크해서 해제합니다(사유 입력 가능, 필터된 항목 일괄 해제 가능).
+  - 해제한 항목은 표의 색 표시, 이슈 개수, 엑셀 색칠에서 빠집니다.
+  - 해제 기록은 `규칙 + 컬럼 + 행 내용` 지문으로 저장됩니다. 그래서 재검증하거나 새 버전이 나와도 유지되고, 행 내용이 바뀌면 다시 표시됩니다.
+- **내보내기**: 고친 CSV를 원본 인코딩, UTF-8, CP949 중 골라 내려받을 수 있습니다.
+
+## 실행
+
+Docker Desktop만 있으면 됩니다.
+
+```powershell
+docker compose up -d --build
+```
+
+- 대시보드: http://localhost:8080
+- API 문서(Swagger): http://localhost:8000/docs
+
+처음 실행하면 대시보드에서 **전체 실행**을 누르세요. 목록 약 400건을 받고 CSV 약 280건을 검토하며, 포털에 부담을 주지 않도록 요청 간격을 두기 때문에 10분 정도 걸립니다.
+
+## 기술 스택
+
+| 영역 | 사용 기술 |
+|---|---|
+| 백엔드 | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, APScheduler |
+| DB | PostgreSQL 17 |
+| 수집 | httpx(요청 간격 제한·재시도), selectolax, charset-normalizer(CP949/UTF-8 판별) |
+| 엑셀 | openpyxl |
+| 프론트 | React 18, TypeScript, Vite, TanStack Query, AG Grid Community |
+| 실행 환경 | Docker Compose (db / backend / frontend(nginx)) |
+
+## 구조
+
+```
+backend/app/
+  core/config.py         설정 (환경변수로 덮어쓰기 가능: 임계값, 요청 간격, 스케줄)
+  db/                    ORM 모델·세션 (Dataset, DatasetVersion, ValidationRun, Issue, Job)
+  sources/               데이터 출처 어댑터
+    base.py              DataSource 인터페이스  ← 새 기관 추가 시 구현
+    korail.py            코레일 목록 API
+    datagokr.py          data.go.kr 상세/다운로드 흐름
+  parsing/               파일 형식 → Table (형식과 무관한 내부 표현)
+    __init__.py          PARSERS 레지스트리   ← xlsx/json 등 추가 시 등록
+  validation/
+    base.py              Rule 기반 클래스
+    profile.py           컬럼 타입 추론 (여러 규칙이 공유)
+    rules/*.py           규칙 1개 = 클래스 1개, @register 로 자동 등록
+    engine.py            규칙 실행 (DB 무관 순수 로직)
+  services/              유스케이스 (목록 동기화, 검토, 수정본, 엑셀, 작업 실행기)
+  api/                   FastAPI 라우터·스키마
+frontend/src/
+  api/                   API 클라이언트·타입·React Query 훅
+  features/grid/         AG Grid (셀 하이라이트·편집)
+  features/issues/       이슈 인덱스·이슈 패널
+  pages/                 대시보드 / 상세 / 규칙
+```
+
+### 상태 흐름
+
+```
+(새 데이터) ─▶ 미검토 ──검토──▶ 검토완료 ──포털 수정일 갱신──▶ 재검토필요 ──검토──▶ 검토완료
+                  │                                                    │
+                  ├─ 파일 없음/형식 다름 ─▶ 원본확인필요 (수정일 갱신 시 재확인)
+                  └─ 일시적 오류 ─▶ 수집오류 (다음 작업에서 재시도)
+```
+
+## 검증 규칙
+
+| 코드 | 규칙 | 기본 심각도 |
+|---|---|---|
+| S000 | 빈 파일 | 오류 |
+| S001 | 헤더 이상 (빈/중복 컬럼명) | 오류 |
+| S002 | 열 개수 불일치 (구분자/따옴표 오류) | 오류 |
+| S003 | 빈 행 | 경고 |
+| S004 | 인코딩 깨짐 | 오류 |
+| S005 | 제어문자/셀 내 줄바꿈 | 경고 |
+| V001 | 필수값 누락 의심 (90% 이상 채워진 컬럼의 빈칸) | 경고 |
+| V002 | 타입 불일치 (숫자/날짜 컬럼의 이질 값, 코드 컬럼은 경고) | 오류 |
+| V003 | 앞뒤/연속 공백 | 경고 |
+| V004 | 존재하지 않는 날짜·시각, 비정상 연도 | 오류 |
+| V005 | 표기 형식 혼용 (날짜 구분자, 천단위 쉼표) | 경고 |
+| V006 | 결측 표기값 (`-`, `null`, `없음` …) | 참고 |
+| A001 | 주소 시도명: 오타(`경뷱`→`경북`, 오류), 표기 혼용(`전남`/`전라남도`, `대구`/`대구시`), 시도명 누락 | 경고 |
+| D001 | 중복 행 (순번처럼 행 번호 역할만 하는 컬럼은 제외하고 비교) | 경고 |
+| D002 | 이상치 의심 (IQR, 소수의 튀는 값만) | 참고 |
+| D003 | 범주값 표기 흔들림 (`서울역` / `서울 역`) | 경고 |
+| M001 | 포털 '전체 행'과 실제 행 수 불일치 | 경고 |
+
+### 새 규칙 추가
+
+```python
+# backend/app/validation/rules/my_rules.py
+@register
+class PhoneFormatRule(Rule):
+    code = "V010"
+    title = "전화번호 형식"
+    description = "전화번호 컬럼의 형식 오류를 찾습니다."
+    severity = Severity.WARNING
+    category = "value"
+
+    def check(self, ctx):
+        for p in ctx.profiles:
+            if "전화" in p.name:
+                for r, v in enumerate(p.values):
+                    if v and not PHONE_RE.match(v):
+                        yield self.issue("전화번호 형식이 아닙니다.", row=r, col=p.index, ctx=ctx, value=v)
+```
+
+파일을 추가한 뒤 백엔드를 재시작하고, 대시보드에서 **전체 재검증**을 누르면 저장된 모든 원본에 새 규칙이 적용됩니다(파일을 다시 받지 않음).
+
+## 개발
+
+```powershell
+# 백엔드 테스트·린트
+docker compose run --rm --no-deps backend sh -c "pytest -q && ruff check app tests"
+# DB 스키마 변경 후 마이그레이션 생성
+docker compose run --rm backend alembic revision --autogenerate -m "설명"
+# 프론트 개발 서버 (핫리로드, /api 는 localhost:8000 으로 프록시)
+cd frontend; npm install; npm run dev
+```

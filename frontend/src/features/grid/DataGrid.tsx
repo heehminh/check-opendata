@@ -3,10 +3,12 @@ import "ag-grid-community/styles/ag-theme-quartz.css";
 
 import type {
   CellClassParams,
+  CellClickedEvent,
   CellValueChangedEvent,
   ColDef,
   GridApi,
   GridReadyEvent,
+  ICellRendererParams,
   IRowNode,
   ITooltipParams,
 } from "ag-grid-community";
@@ -34,12 +36,31 @@ interface Props {
   deletedRows: Set<number>;
   changedCells?: Set<string>; // 이전 버전 대비 바뀐 셀 (수정본 비교)
   onEdit: (row: number, col: number, value: string) => void;
+  /** 셀 클릭 시 (데이터 행 index, 열 index — 행 번호 열이면 null) */
+  onCellSelect?: (row: number, col: number | null) => void;
 }
 
 const colId = (c: number) => `c${c}`;
 
+type BadgeCellProps = ICellRendererParams<RowData> & { countIssues: (row: number) => number };
+
+/** 셀 값 + (의심 사유가 2건 이상이면) 개수 배지. React 가 텍스트를 이스케이프하므로 신뢰할 수 없는 값도 안전 */
+function BadgeCell({ value, data, countIssues }: BadgeCellProps) {
+  const count = data ? countIssues(data.__i) : 0;
+  return (
+    <span className="cell-content">
+      <span className="cell-text">{value == null ? "" : String(value)}</span>
+      {count > 1 && (
+        <span className="cell-badge" title={`의심 사유 ${count}건`}>
+          {count}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
-  { table, index, editable, onlyIssues, pendingEdits, deletedRows, changedCells, onEdit },
+  { table, index, editable, onlyIssues, pendingEdits, deletedRows, changedCells, onEdit, onCellSelect },
   ref,
 ) {
   const apiRef = useRef<GridApi<RowData> | null>(null);
@@ -85,6 +106,10 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
         if (state.current.deletedRows.has(i)) classes.push("row-deleted-num");
         return classes.join(" ");
       },
+      cellRenderer: BadgeCell,
+      cellRendererParams: {
+        countIssues: (row: number) => state.current.index.byRow.get(row)?.length ?? 0,
+      },
       tooltipValueGetter: (p) => (p.data ? describe(state.current.index.byRow.get(p.data.__i)) : undefined),
     };
 
@@ -108,6 +133,10 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
         headerClass: [c >= table.header.length ? "header-extra" : "", sev ? `header-${sev}` : ""].join(" "),
         editable: (p) => editable && !!p.data && !state.current.deletedRows.has(p.data.__i),
         cellClass: (p: CellClassParams<RowData>) => cellClasses(p, c),
+        cellRenderer: BadgeCell,
+        cellRendererParams: {
+          countIssues: (row: number) => state.current.index.byCell.get(cellKey(row, c))?.length ?? 0,
+        },
         tooltipValueGetter: (p: ITooltipParams<RowData>) => {
           if (!p.data) return undefined;
           const s = state.current;
@@ -180,6 +209,15 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
     [onEdit],
   );
 
+  const onCellClicked = useCallback(
+    (e: CellClickedEvent<RowData>) => {
+      const id = e.colDef.colId;
+      if (!onCellSelect || !e.data || !id) return;
+      onCellSelect(e.data.__i, id.startsWith("c") ? Number(id.slice(1)) : null);
+    },
+    [onCellSelect],
+  );
+
   return (
     <div className="ag-theme-quartz grid">
       <AgGridReact<RowData>
@@ -189,6 +227,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
         getRowId={(p) => String(p.data.__i)}
         onGridReady={onGridReady}
         onCellValueChanged={onCellValueChanged}
+        onCellClicked={onCellClicked}
         isExternalFilterPresent={() => onlyIssuesRef.current}
         doesExternalFilterPass={(node: IRowNode<RowData>) =>
           !!node.data && state.current.index.rowsWithIssues.has(node.data.__i)

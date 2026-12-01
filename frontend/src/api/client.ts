@@ -1,0 +1,89 @@
+import type {
+  DatasetDetail,
+  DatasetListItem,
+  DatasetQuery,
+  Diff,
+  EditRequest,
+  IssuesResponse,
+  Job,
+  JobKind,
+  Page,
+  Rule,
+  RunDetail,
+  StatusSummary,
+  TableData,
+  Version,
+} from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, init);
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === "string") message = body.detail;
+    } catch {
+      /* JSON 이 아닌 응답 */
+    }
+    throw new ApiError(res.status, message);
+  }
+  return res.json() as Promise<T>;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+function toQuery(params: Record<string, unknown>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "") continue;
+    if (Array.isArray(v)) v.forEach((x) => qs.append(k, String(x)));
+    else qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `?${s}` : "";
+}
+
+export const api = {
+  summary: () => request<StatusSummary>("/summary"),
+  datasets: (q: DatasetQuery) => request<Page<DatasetListItem>>(`/datasets${toQuery({ ...q })}`),
+  dataset: (id: number) => request<DatasetDetail>(`/datasets/${id}`),
+  reviewDataset: (id: number) => request<DatasetDetail>(`/datasets/${id}/review`, { method: "POST" }),
+
+  dismiss: (datasetId: number, issueIds: number[], reason?: string) =>
+    request<{ changed: number }>(`/datasets/${datasetId}/dismissals`, json("POST", { issue_ids: issueIds, reason })),
+  restore: (datasetId: number, issueIds: number[]) =>
+    request<{ changed: number }>(`/datasets/${datasetId}/dismissals/restore`, json("POST", { issue_ids: issueIds })),
+
+  table: (versionId: number) => request<TableData>(`/versions/${versionId}/table`),
+  issues: (versionId: number) => request<IssuesResponse>(`/versions/${versionId}/issues`),
+  diff: (versionId: number) => request<Diff>(`/versions/${versionId}/diff`),
+  revalidate: (versionId: number) => request<RunDetail>(`/versions/${versionId}/validate`, { method: "POST" }),
+  saveEdits: (versionId: number, body: EditRequest) =>
+    request<Version>(`/versions/${versionId}/edits`, json("POST", body)),
+  upload: (versionId: number, file: File, note?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (note) form.append("note", note);
+    return request<Version>(`/versions/${versionId}/upload`, { method: "POST", body: form });
+  },
+  exportXlsxUrl: (versionId: number) => `/api/versions/${versionId}/export.xlsx`,
+  exportCsvUrl: (versionId: number, encoding: "original" | "utf-8" | "cp949") =>
+    `/api/versions/${versionId}/export.csv?encoding=${encoding}`,
+
+  rules: () => request<Rule[]>("/rules"),
+  jobs: (limit = 10) => request<Job[]>(`/jobs?limit=${limit}`),
+  startJob: (kind: JobKind) => request<Job>("/jobs", json("POST", { kind })),
+};

@@ -1,0 +1,77 @@
+"""검증 규칙의 기반 클래스와 공용 자료구조.
+
+새 규칙 추가 방법:
+    1. app/validation/rules/ 아래 모듈에 Rule 을 상속한 클래스를 만들고
+    2. @register 데코레이터를 붙인다. (rules/__init__.py 가 모듈을 자동 import)
+"""
+
+from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from functools import cached_property
+from typing import Any, ClassVar
+
+from app.core.config import Settings
+from app.db.models import Severity
+from app.parsing.table import Table
+from app.validation.profile import ColumnProfile, build_profiles
+
+MAX_VALUE_LENGTH = 200
+
+
+@dataclass(frozen=True)
+class IssueRecord:
+    rule_code: str
+    severity: Severity
+    message: str
+    row_index: int | None = None  # 0부터 (헤더 제외)
+    column_index: int | None = None
+    column_name: str | None = None
+    value: str | None = None
+
+
+@dataclass
+class ValidationContext:
+    table: Table
+    settings: Settings
+    portal_meta: dict[str, Any] = field(default_factory=dict)
+
+    @cached_property
+    def profiles(self) -> list[ColumnProfile]:
+        return build_profiles(self.table, self.settings.type_inference_ratio)
+
+
+class Rule(ABC):
+    code: ClassVar[str]
+    title: ClassVar[str]
+    description: ClassVar[str]
+    severity: ClassVar[Severity]
+    category: ClassVar[str]  # structure | value | consistency | meta
+
+    @abstractmethod
+    def check(self, ctx: ValidationContext) -> Iterator[IssueRecord]: ...
+
+    def issue(
+        self,
+        message: str,
+        *,
+        row: int | None = None,
+        col: int | None = None,
+        ctx: ValidationContext | None = None,
+        value: str | None = None,
+        severity: Severity | None = None,
+    ) -> IssueRecord:
+        column_name = None
+        if col is not None and ctx is not None and col < len(ctx.table.header):
+            column_name = ctx.table.header[col]
+        if value is not None and len(value) > MAX_VALUE_LENGTH:
+            value = value[:MAX_VALUE_LENGTH] + "…"
+        return IssueRecord(
+            rule_code=self.code,
+            severity=severity or self.severity,
+            message=message,
+            row_index=row,
+            column_index=col,
+            column_name=column_name,
+            value=value,
+        )

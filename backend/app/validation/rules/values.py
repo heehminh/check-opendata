@@ -75,20 +75,21 @@ class TypeMismatchRule(Rule):
 class WhitespaceRule(Rule):
     code = "V003"
     title = "공백 이상"
-    description = "값 앞뒤 공백, 연속 공백을 찾습니다."
+    description = "값 앞뒤 공백, 연속 공백을 찾습니다. 둘 다 있으면 각각 표시합니다."
     severity = Severity.WARNING
     category = "value"
 
     def check(self, ctx: ValidationContext) -> Iterator[IssueRecord]:
         for r, row in enumerate(ctx.table.rows):
             for c, v in enumerate(row):
-                if not v or not v.strip():
+                stripped = v.strip()
+                if not stripped:
                     continue
-                if v != v.strip():
+                if v != stripped:
                     yield self.issue("값 앞뒤에 공백이 있습니다.", row=r, col=c, ctx=ctx, value=v)
-                elif "  " in v:
+                if "  " in stripped:
                     yield self.issue("연속된 공백이 있습니다.", row=r, col=c, ctx=ctx, value=v,
-                                     severity=Severity.INFO)
+                                     severity=Severity.INFO, variant="double-space")
 
 
 @register

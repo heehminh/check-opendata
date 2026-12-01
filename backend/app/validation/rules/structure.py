@@ -110,7 +110,9 @@ class EncodingRule(Rule):
 class ControlCharRule(Rule):
     code = "S005"
     title = "제어문자/줄바꿈"
-    description = "셀 안의 제어문자 또는 줄바꿈(다른 시스템에서 행이 깨질 수 있음)을 찾습니다."
+    description = (
+        "셀 안의 제어문자 또는 줄바꿈(다른 시스템에서 행이 깨질 수 있음)을 찾습니다. 둘 다 있으면 각각 표시합니다."
+    )
     severity = Severity.WARNING
     category = "structure"
 
@@ -120,5 +122,5 @@ class ControlCharRule(Rule):
                 if _CONTROL_CHARS.search(v):
                     yield self.issue("보이지 않는 제어문자가 포함되어 있습니다.", row=r, col=c, ctx=ctx,
                                      value=repr(v), severity=Severity.ERROR)
-                elif "\n" in v or "\r" in v:
-                    yield self.issue("셀 안에 줄바꿈이 있습니다.", row=r, col=c, ctx=ctx, value=v)
+                if "\n" in v or "\r" in v:
+                    yield self.issue("셀 안에 줄바꿈이 있습니다.", row=r, col=c, ctx=ctx, value=v, variant="newline")

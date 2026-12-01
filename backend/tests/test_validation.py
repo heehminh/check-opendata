@@ -55,6 +55,36 @@ def test_open_end_sentinel_and_2400() -> None:
     assert "9999-12-31 로 통일" in issues[0].message
 
 
+def test_required_fill_tiers_by_row_count() -> None:
+    s = Settings()
+    assert [s.required_fill_ratio(n) for n in (10, 20, 21, 100, 1_000, 5_000, 10_001)] == [
+        0.90, 0.90, 0.95, 0.95, 0.98, 0.995, 0.999,
+    ]
+
+
+def _v001(rows: int, blanks: int) -> int:
+    body = "\n".join(f"{i}," for i in range(blanks)) + "\n" + "\n".join(f"{i},x" for i in range(blanks, rows))
+    return _codes(_csv("id,v\n" + body + "\n"))["V001"]
+
+
+def test_missing_value_small_table_flags_single_blank() -> None:
+    assert _v001(30, 1) == 1  # 30행 중 1칸(96.7%) ≥ 95% → 필수 컬럼의 누락
+
+
+def test_missing_value_large_table_needs_higher_fill() -> None:
+    assert _v001(2_000, 20) == 0  # 99% < 99.5% → 원래 비워 두는 컬럼으로 보고 표시 안 함
+    assert _v001(2_000, 5) == 5  # 99.75% ≥ 99.5% → 누락 의심
+
+
+def test_missing_value_message_shows_basis() -> None:
+    from app.validation.rules.values import _pct
+
+    assert _pct(0.995) == "99.5%" and _pct(0.99) == "99%" and _pct(0.9996) == "99.96%"
+    body = "\n".join([",x"] + [f"{i},x" for i in range(1, 30)])
+    [issue] = [i for i in validate(read_csv(_csv("id,v\n" + body + "\n")), Settings()).issues if i.rule_code == "V001"]
+    assert "30행 중 29행(96.7%)" in issue.message and "필수 판정 95% 이상" in issue.message
+
+    
 def test_multiple_problems_in_one_cell_are_all_reported() -> None:
     from app.services.dismissal_service import fingerprint
 

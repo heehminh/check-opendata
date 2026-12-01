@@ -35,6 +35,7 @@ class DataGoKrClient:
     def fetch_file(self, public_data_pk: str) -> DownloadedFile:
         html = self.http.get(f"{self.base_url}/data/{public_data_pk}/fileData.do").text
         meta = parse_portal_meta(html)
+        meta["columns"] = parse_column_defs(html)  # 포털이 게시한 컬럼 정의 (데이터타입·최대길이·표현방식)
         if "fn_fileDataDown(" not in html and "fn_fileDataGoLink(" in html:
             link = self._link_url(public_data_pk)
             raise SourceFileUnavailable(
@@ -96,6 +97,31 @@ class DataGoKrClient:
         if not payload.get("status"):
             raise DataGoKrError(payload.get("error") or "다운로드 정보 조회 실패")
         return payload
+
+
+COLUMN_DEF_FIELDS = (
+    "name", "name_en", "description", "domain", "data_type", "max_length", "format", "unit",
+    "source_system", "source_db", "source_table", "code",
+)
+
+
+def parse_column_defs(html: str) -> list[dict[str, str]]:
+    """상세 페이지 '데이터 항목(컬럼) 정보' 표 → [{name, data_type, max_length, format, ...}, ...]
+
+    표 열: 항목명, 항목명(영문명), 항목 설명, 도메인분류, 데이터타입, 최대길이, 표현방식, 단위,
+           생성출처(정보시스템명, DB명, Table명), 코드
+    """
+    tree = LexborHTMLParser(html)
+    table = tree.css_first("table.tbl.col.data")
+    if table is None:
+        return []
+    columns = []
+    for tr in table.css("tbody tr"):
+        cells = [" ".join(td.text(strip=True).split()) for td in tr.css("td")]
+        if len(cells) < len(COLUMN_DEF_FIELDS) or not cells[0]:
+            continue
+        columns.append(dict(zip(COLUMN_DEF_FIELDS, cells, strict=False)))
+    return columns
 
 
 def parse_portal_meta(html: str) -> dict[str, Any]:

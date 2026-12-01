@@ -73,8 +73,11 @@ def _run(job_id: int, kind: JobKind, source_name: str) -> None:
             with session_scope() as db:
                 stats["sync"] = catalog_service.sync_catalog(db, source).as_dict()
             _update(job_id, stats=dict(stats))
-        if kind in (JobKind.REVIEW, JobKind.FULL):
-            stats["review"] = _review_all(job_id, source, lambda s: _update(job_id, stats={**stats, "review": s}))
+        if kind in (JobKind.REVIEW, JobKind.FULL, JobKind.REFRESH):
+            stats["review"] = _review_all(
+                job_id, source, lambda s: _update(job_id, stats={**stats, "review": s}),
+                include_all=kind == JobKind.REFRESH,
+            )
         if kind == JobKind.REVALIDATE:
             stats["revalidate"] = _revalidate_all(job_id, source.name)
         _update(job_id, status=JobStatus.SUCCESS, finished_at=datetime.now(UTC), message="완료", stats=stats)
@@ -85,9 +88,11 @@ def _run(job_id: int, kind: JobKind, source_name: str) -> None:
         source.close()
 
 
-def _review_all(job_id: int, source: DataSource, report: Callable[[dict[str, int]], None]) -> dict[str, int]:
+def _review_all(
+    job_id: int, source: DataSource, report: Callable[[dict[str, int]], None], *, include_all: bool = False
+) -> dict[str, int]:
     with session_scope() as db:
-        targets = review_service.find_review_targets(db, source.name)
+        targets = review_service.find_review_targets(db, source.name, include_all=include_all)
     result = {"total": len(targets), "reviewed": 0, "unavailable": 0, "failed": 0}
     _update(job_id, progress_total=len(targets), progress_done=0, message="검토 중")
 

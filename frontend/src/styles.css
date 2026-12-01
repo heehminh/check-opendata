@@ -261,3 +261,9 @@ input[type="search"].input { width: 240px; }
   .workspace { grid-template-columns: 1fr; }
   .issue-panel { position: static; height: 480px; }
 }
+
+/* 포털 컬럼 정의 */
+.column-defs { margin-top: 12px; }
+.column-defs summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+.table.compact td, .table.compact th { padding: 6px 10px; }
+.table td.wrap { white-space: normal; min-width: 220px; }

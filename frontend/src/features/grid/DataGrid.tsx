@@ -93,8 +93,11 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
       const name = table.header[c] ?? `(헤더 없음 ${c + 1})`;
       const prof = profiles.get(c);
       const colIssues = index.byColumn.get(c);
+      const spec = table.specs?.[c];
       const tip = [
-        prof ? `타입: ${COLUMN_TYPE_LABEL[prof.type] ?? prof.type} · 채움 ${(prof.fill_ratio * 100).toFixed(0)}%` : "",
+        spec ? `포털 정의: ${spec.summary}${spec.description ? `
+${spec.description}` : ""}` : "",
+        prof ? `추론 타입: ${COLUMN_TYPE_LABEL[prof.type] ?? prof.type} · 채움 ${(prof.fill_ratio * 100).toFixed(0)}%` : "",
         describe(colIssues) ?? "",
       ]
         .filter(Boolean)
@@ -103,7 +106,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
       cols.push({
         colId: colId(c),
         field: colId(c),
-        headerName: name,
+        headerName: spec?.data_type === "NUMERIC" ? `${name} #` : name, // '#' = 포털에 숫자형으로 정의된 컬럼
         headerTooltip: tip || undefined,
         headerClass: [c >= table.header.length ? "header-extra" : "", sev ? `header-${sev}` : ""].join(" "),
         editable: (p) => editable && !!p.data && !state.current.deletedRows.has(p.data.__i),

@@ -1,0 +1,119 @@
+"""버전(파일) 저장·로드와 검증 실행."""
+
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import PurePath
+
+from sqlalchemy import insert
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.models import Dataset, DatasetVersion, Issue, Severity, ValidationRun, VersionKind
+from app.parsing import parse_file
+from app.parsing.csv_io import write_csv
+from app.parsing.table import Table
+from app.services import dismissal_service
+from app.storage import get_storage
+from app.validation.engine import validate
+
+ISSUE_INSERT_BATCH = 2000
+
+
+@lru_cache(maxsize=32)
+def _load_table_cached(storage_key: str, ext: str) -> Table:
+    return parse_file(ext, get_storage().get(storage_key))
+
+
+def load_table(version: DatasetVersion) -> Table:
+    """버전의 파일을 Table 로. 캐시된 객체를 공유하므로 수정이 필요하면 .copy() 할 것."""
+    ext = PurePath(version.storage_key).suffix.lstrip(".") or "csv"
+    return _load_table_cached(version.storage_key, ext)
+
+
+def create_version(
+    db: Session,
+    dataset: Dataset,
+    *,
+    content: bytes,
+    file_name: str,
+    kind: VersionKind,
+    table: Table,
+    parent: DatasetVersion | None = None,
+    note: str | None = None,
+    remote_updated_at: datetime | None = None,
+) -> DatasetVersion:
+    suffix = PurePath(file_name).suffix.lower() or ".csv"
+    key, digest = get_storage().put(content, suffix)
+    version = DatasetVersion(
+        dataset_id=dataset.id,
+        kind=kind,
+        parent_id=parent.id if parent else None,
+        note=note,
+        file_name=file_name,
+        encoding=table.encoding,
+        sha256=digest,
+        storage_key=key,
+        size_bytes=len(content),
+        row_count=table.row_count,
+        column_count=table.column_count,
+        remote_updated_at=remote_updated_at,
+    )
+    db.add(version)
+    db.flush()
+    return version
+
+
+def create_revision_from_table(
+    db: Session, base: DatasetVersion, table: Table, note: str | None
+) -> DatasetVersion:
+    """수정된 Table 을 원본과 같은 인코딩(불가하면 UTF-8)으로 저장해 새 수정본 버전을 만든다."""
+    try:
+        content = write_csv(table)
+    except UnicodeEncodeError:
+        table.encoding = "utf-8"
+        content = write_csv(table, "utf-8")
+    stem = PurePath(base.file_name).stem
+    file_name = f"{stem}_수정본.csv"
+    return create_version(
+        db, base.dataset, content=content, file_name=file_name, kind=VersionKind.REVISION,
+        table=table, parent=base, note=note,
+    )
+
+
+def run_validation(db: Session, version: DatasetVersion, table: Table | None = None) -> ValidationRun:
+    table = table or load_table(version)
+    result = validate(table, get_settings(), version.dataset.portal_meta)
+    run = ValidationRun(
+        version_id=version.id,
+        error_count=result.count(Severity.ERROR),
+        warning_count=result.count(Severity.WARNING),
+        info_count=result.count(Severity.INFO),
+        summary=result.summary,
+    )
+    db.add(run)
+    db.flush()
+
+    rows = [
+        {
+            "run_id": run.id,
+            "rule_code": i.rule_code,
+            "severity": i.severity.value,
+            "row_index": i.row_index,
+            "column_index": i.column_index,
+            "column_name": i.column_name,
+            "value": i.value,
+            "message": i.message,
+            "fingerprint": dismissal_service.fingerprint(i, table),
+        }
+        for i in result.issues
+    ]
+    for start in range(0, len(rows), ISSUE_INSERT_BATCH):
+        db.execute(insert(Issue), rows[start:start + ISSUE_INSERT_BATCH])
+
+    # 담당자가 검토해제한 이슈는 개수에서 제외
+    dismissal_service.recount_run(db, run, set(dismissal_service.dismissed_fingerprints(db, version.dataset_id)))
+    run.finished_at = datetime.now(UTC)
+    if version.kind == VersionKind.ORIGINAL and version.dataset.current_version_id == version.id:
+        version.dataset.current_run_id = run.id
+    db.flush()
+    return run

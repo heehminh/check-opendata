@@ -1,0 +1,208 @@
+import "ag-grid-community/styles/ag-grid.css";
+import "ag-grid-community/styles/ag-theme-quartz.css";
+
+import type {
+  CellClassParams,
+  CellValueChangedEvent,
+  ColDef,
+  GridApi,
+  GridReadyEvent,
+  IRowNode,
+  ITooltipParams,
+} from "ag-grid-community";
+import { AgGridReact } from "ag-grid-react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+
+import type { ColumnProfile, TableData } from "@/api/types";
+import { cellKey, describe, type IssueIndex, worstSeverity } from "@/features/issues/issueIndex";
+import { excelRow } from "@/lib/format";
+import { COLUMN_TYPE_LABEL } from "@/lib/labels";
+
+type RowData = { __i: number } & Record<string, string | number>;
+
+export interface DataGridHandle {
+  focusCell: (row: number | null, col: number | null) => void;
+  selectedRows: () => number[];
+}
+
+interface Props {
+  table: TableData;
+  index: IssueIndex;
+  editable: boolean;
+  onlyIssues: boolean;
+  pendingEdits: Map<string, string>;
+  deletedRows: Set<number>;
+  changedCells?: Set<string>; // 이전 버전 대비 바뀐 셀 (수정본 비교)
+  onEdit: (row: number, col: number, value: string) => void;
+}
+
+const colId = (c: number) => `c${c}`;
+
+export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
+  { table, index, editable, onlyIssues, pendingEdits, deletedRows, changedCells, onEdit },
+  ref,
+) {
+  const apiRef = useRef<GridApi<RowData> | null>(null);
+
+  // 행이 헤더보다 긴 경우(열 개수 불일치)도 보이도록 가장 긴 행 기준으로 열을 만든다
+  const width = useMemo(
+    () => table.rows.reduce((w, r) => Math.max(w, r.length), table.header.length),
+    [table],
+  );
+
+  const rowData = useMemo<RowData[]>(
+    () =>
+      table.rows.map((r, i) => {
+        const obj: RowData = { __i: table.offset + i };
+        for (let c = 0; c < width; c++) obj[colId(c)] = r[c] ?? "";
+        return obj;
+      }),
+    [table, width],
+  );
+
+  // 셀 스타일/툴팁 계산에 필요한 최신 상태는 ref 로 전달 (columnDefs 를 매번 다시 만들지 않기 위함)
+  const state = useRef({ index, pendingEdits, deletedRows, changedCells });
+  state.current = { index, pendingEdits, deletedRows, changedCells };
+
+  const columnDefs = useMemo<ColDef<RowData>[]>(() => {
+    const profiles = new Map<number, ColumnProfile>(table.columns.map((p) => [p.index, p]));
+    const rowNumber: ColDef<RowData> = {
+      headerName: "행",
+      colId: "__row",
+      valueGetter: (p) => (p.data ? excelRow(p.data.__i) : ""),
+      pinned: "left",
+      width: 84,
+      editable: false,
+      sortable: false,
+      checkboxSelection: editable,
+      headerCheckboxSelection: false,
+      cellClass: (p) => {
+        const i = p.data?.__i;
+        if (i === undefined) return "";
+        const classes = ["row-num"];
+        const sev = worstSeverity(state.current.index.byRow.get(i));
+        if (sev) classes.push(`cell-${sev}`);
+        if (state.current.deletedRows.has(i)) classes.push("row-deleted-num");
+        return classes.join(" ");
+      },
+      tooltipValueGetter: (p) => (p.data ? describe(state.current.index.byRow.get(p.data.__i)) : undefined),
+    };
+
+    const cols: ColDef<RowData>[] = [];
+    for (let c = 0; c < width; c++) {
+      const name = table.header[c] ?? `(헤더 없음 ${c + 1})`;
+      const prof = profiles.get(c);
+      const colIssues = index.byColumn.get(c);
+      const tip = [
+        prof ? `타입: ${COLUMN_TYPE_LABEL[prof.type] ?? prof.type} · 채움 ${(prof.fill_ratio * 100).toFixed(0)}%` : "",
+        describe(colIssues) ?? "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const sev = worstSeverity(colIssues);
+      cols.push({
+        colId: colId(c),
+        field: colId(c),
+        headerName: name,
+        headerTooltip: tip || undefined,
+        headerClass: [c >= table.header.length ? "header-extra" : "", sev ? `header-${sev}` : ""].join(" "),
+        editable: (p) => editable && !!p.data && !state.current.deletedRows.has(p.data.__i),
+        cellClass: (p: CellClassParams<RowData>) => cellClasses(p, c),
+        tooltipValueGetter: (p: ITooltipParams<RowData>) => {
+          if (!p.data) return undefined;
+          const s = state.current;
+          const issues = s.index.byCell.get(cellKey(p.data.__i, c));
+          return describe(issues);
+        },
+        minWidth: 90,
+      });
+    }
+    return [rowNumber, ...cols];
+
+    function cellClasses(p: CellClassParams<RowData>, c: number): string {
+      if (!p.data) return "";
+      const s = state.current;
+      const i = p.data.__i;
+      const key = cellKey(i, c);
+      const classes: string[] = [];
+      const sev = worstSeverity(s.index.byCell.get(key));
+      if (sev) classes.push(`cell-${sev}`);
+      if (s.pendingEdits.has(key)) classes.push("cell-edited");
+      else if (s.changedCells?.has(key)) classes.push("cell-changed");
+      if (s.deletedRows.has(i)) classes.push("row-deleted");
+      if (c >= table.header.length) classes.push("cell-extra");
+      return classes.join(" ");
+    }
+  }, [table, width, editable, index]);
+
+  // 상태 변경 시 셀 클래스 다시 계산
+  useEffect(() => {
+    apiRef.current?.refreshCells({ force: true });
+  }, [index, pendingEdits, deletedRows, changedCells]);
+
+  useEffect(() => {
+    apiRef.current?.onFilterChanged();
+  }, [onlyIssues, index]);
+
+  const onlyIssuesRef = useRef(onlyIssues);
+  onlyIssuesRef.current = onlyIssues;
+
+  useImperativeHandle(ref, () => ({
+    focusCell(row, col) {
+      const api = apiRef.current;
+      if (!api || row === null) {
+        if (api && col !== null) api.ensureColumnVisible(colId(col), "middle");
+        return;
+      }
+      const node = api.getRowNode(String(row));
+      if (!node || node.rowIndex === null) return;
+      api.ensureNodeVisible(node, "middle");
+      const target = col !== null ? colId(col) : "__row";
+      api.ensureColumnVisible(target, "middle");
+      api.setFocusedCell(node.rowIndex, target);
+      api.flashCells({ rowNodes: [node], columns: col !== null ? [target] : undefined });
+    },
+    selectedRows() {
+      return apiRef.current?.getSelectedRows().map((r) => r.__i) ?? [];
+    },
+  }));
+
+  const onGridReady = useCallback((e: GridReadyEvent<RowData>) => {
+    apiRef.current = e.api;
+  }, []);
+
+  const onCellValueChanged = useCallback(
+    (e: CellValueChangedEvent<RowData>) => {
+      const id = e.colDef.colId;
+      if (!id || !id.startsWith("c") || !e.data) return;
+      onEdit(e.data.__i, Number(id.slice(1)), e.newValue == null ? "" : String(e.newValue));
+    },
+    [onEdit],
+  );
+
+  return (
+    <div className="ag-theme-quartz grid">
+      <AgGridReact<RowData>
+        rowData={rowData}
+        columnDefs={columnDefs}
+        defaultColDef={{ resizable: true, sortable: true, filter: true, flex: 0, width: 150 }}
+        getRowId={(p) => String(p.data.__i)}
+        onGridReady={onGridReady}
+        onCellValueChanged={onCellValueChanged}
+        isExternalFilterPresent={() => onlyIssuesRef.current}
+        doesExternalFilterPass={(node: IRowNode<RowData>) =>
+          !!node.data && state.current.index.rowsWithIssues.has(node.data.__i)
+        }
+        rowSelection={editable ? "multiple" : undefined}
+        suppressRowClickSelection
+        tooltipShowDelay={150}
+        tooltipInteraction
+        enableCellTextSelection={!editable}
+        stopEditingWhenCellsLoseFocus
+        undoRedoCellEditing
+        animateRows={false}
+        rowBuffer={20}
+      />
+    </div>
+  );
+});

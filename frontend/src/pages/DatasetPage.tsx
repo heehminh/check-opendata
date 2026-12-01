@@ -1,0 +1,373 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+
+import { useDataset, useDiff, useIssues, useReviewDataset, useRevalidate, useSaveEdits, useTable, useUpload } from "@/api/hooks";
+import { api } from "@/api/client";
+import type { DatasetDetail, Issue, Version } from "@/api/types";
+import { IssueCounts, StatusBadge } from "@/components/Badges";
+import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
+import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
+import { IssuePanel } from "@/features/issues/IssuePanel";
+import { formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
+
+export function DatasetPage() {
+  const id = Number(useParams().id);
+  const { data: dataset, error } = useDataset(id);
+  if (error) return <div className="page"><p className="error-text">{error.message}</p></div>;
+  if (!dataset) return <div className="page"><p className="muted">불러오는 중…</p></div>;
+  return <DatasetView dataset={dataset} />;
+}
+
+function DatasetView({ dataset }: { dataset: DatasetDetail }) {
+  const [params, setParams] = useSearchParams();
+  const versionId = Number(params.get("v")) || dataset.current_version_id || dataset.versions[0]?.id;
+  const version = dataset.versions.find((v) => v.id === versionId);
+  const selectVersion = (vid: number) => setParams({ v: String(vid) }, { replace: true });
+
+  return (
+    <div className="page dataset-page">
+      <DatasetHeader dataset={dataset} />
+      {dataset.versions.length === 0 ? (
+        <section className="card">
+          <p className="empty">아직 내려받은 파일이 없습니다. '포털에서 다시 받아 검토'를 눌러 주세요.</p>
+          <ReviewButton datasetId={dataset.id} />
+        </section>
+      ) : (
+        version && (
+          <VersionWorkspace
+            key={version.id}
+            dataset={dataset}
+            version={version}
+            onSelectVersion={selectVersion}
+          />
+        )
+      )}
+    </div>
+  );
+}
+
+function DatasetHeader({ dataset }: { dataset: DatasetDetail }) {
+  const detail = dataset.portal_meta.detail ?? {};
+  return (
+    <section className="card dataset-header">
+      <div className="crumbs">
+        <Link to="/">← 목록</Link>
+      </div>
+      <div className="dataset-title">
+        <h1>{dataset.title}</h1>
+        <StatusBadge status={dataset.review_status} />
+        {dataset.portal_meta.delisted && <span className="badge status-failed">목록에서 사라짐</span>}
+      </div>
+      <dl className="meta-grid">
+        <Meta label="포털 수정일" value={formatDate(dataset.portal_updated_on)} />
+        <Meta label="최근 검토일" value={formatDateTime(dataset.last_reviewed_at)} />
+        <Meta label="검토 기준 수정일" value={formatDate(dataset.reviewed_portal_updated_on)} />
+        <Meta label="분류" value={dataset.category ?? "—"} />
+        <Meta label="업데이트 주기" value={detail["업데이트 주기"] || "—"} />
+        <Meta label="포털 표기 행 수" value={detail["전체 행"] || "—"} />
+        <Meta
+          label="원본"
+          value={
+            dataset.page_url ? (
+              <a href={dataset.page_url} target="_blank" rel="noreferrer">
+                공공데이터포털 {dataset.external_id} ↗
+              </a>
+            ) : (
+              dataset.external_id
+            )
+          }
+        />
+      </dl>
+      {dataset.last_error && (
+        <p className="error-text">
+          {dataset.review_status === "unavailable" ? "원본 확인 필요: " : "최근 오류: "}
+          {dataset.last_error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Meta({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+function ReviewButton({ datasetId }: { datasetId: number }) {
+  const review = useReviewDataset(datasetId);
+  return (
+    <>
+      <button className="btn" disabled={review.isPending} onClick={() => review.mutate()}>
+        {review.isPending ? "내려받는 중…" : "포털에서 다시 받아 검토"}
+      </button>
+      {review.error && <span className="error-text small">{review.error.message}</span>}
+    </>
+  );
+}
+
+function versionLabel(v: Version, dataset: DatasetDetail) {
+  const base = v.kind === "original" ? "포털 원본" : "수정본";
+  const current = v.id === dataset.current_version_id ? " (최신 원본)" : "";
+  return `#${v.id} ${base}${current} · ${formatDateTime(v.created_at)}`;
+}
+
+function VersionWorkspace({
+  dataset,
+  version,
+  onSelectVersion,
+}: {
+  dataset: DatasetDetail;
+  version: Version;
+  onSelectVersion: (id: number) => void;
+}) {
+  const { data: table, isLoading: tableLoading } = useTable(version.id);
+  const { data: issuesData } = useIssues(version.id);
+  const [showDiff, setShowDiff] = useState(version.kind === "revision");
+  const { data: diff } = useDiff(version.id, showDiff && version.parent_id !== null);
+
+  const [editMode, setEditMode] = useState(false);
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  const [pendingEdits, setPendingEdits] = useState<Map<string, string>>(new Map());
+  const [deletedRows, setDeletedRows] = useState<Set<number>>(new Set());
+  const [note, setNote] = useState("");
+  const [gridKey, setGridKey] = useState(0);
+  const [csvEncoding, setCsvEncoding] = useState<"original" | "utf-8" | "cp949">("original");
+  const gridRef = useRef<DataGridHandle>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const revalidate = useRevalidate(dataset.id);
+  const save = useSaveEdits(dataset.id);
+  const upload = useUpload(dataset.id);
+
+  const index = useMemo(() => buildIssueIndex(issuesData?.issues ?? []), [issuesData]);
+  const changedCells = useMemo(
+    () => (showDiff && diff ? new Set(diff.changes.map((c) => cellKey(c.row, c.col))) : undefined),
+    [diff, showDiff],
+  );
+
+  const onEdit = useCallback(
+    (row: number, col: number, value: string) => {
+      const original = table?.rows[row - (table?.offset ?? 0)]?.[col] ?? "";
+      setPendingEdits((prev) => {
+        const next = new Map(prev);
+        if (value === original) next.delete(cellKey(row, col));
+        else next.set(cellKey(row, col), value);
+        return next;
+      });
+    },
+    [table],
+  );
+
+  const resetEdits = () => {
+    setPendingEdits(new Map());
+    setDeletedRows(new Set());
+    setNote("");
+    setGridKey((k) => k + 1); // 그리드 값을 원래대로 되돌림
+  };
+
+  const markDeleted = () => {
+    const rows = gridRef.current?.selectedRows() ?? [];
+    setDeletedRows((prev) => {
+      const next = new Set(prev);
+      rows.forEach((r) => (next.has(r) ? next.delete(r) : next.add(r)));
+      return next;
+    });
+  };
+
+  const submit = () => {
+    const edits = [...pendingEdits.entries()].map(([k, value]) => {
+      const [row, col] = k.split(":").map(Number);
+      return { row, col, value };
+    });
+    save.mutate(
+      { vid: version.id, body: { edits, delete_rows: [...deletedRows], note: note || null } },
+      {
+        onSuccess: (v) => {
+          resetEdits();
+          setEditMode(false);
+          onSelectVersion(v.id);
+        },
+      },
+    );
+  };
+
+  const onUpload = (file: File | undefined) => {
+    if (!file) return;
+    upload.mutate({ vid: version.id, file }, { onSuccess: (v) => onSelectVersion(v.id) });
+    if (fileInput.current) fileInput.current.value = "";
+  };
+
+  const dirty = pendingEdits.size + deletedRows.size;
+  const run = issuesData?.run ?? null;
+
+  return (
+    <>
+      <section className="card version-bar">
+        <div className="version-row">
+          <label className="field">
+            <span>버전</span>
+            <select
+              className="input"
+              value={version.id}
+              onChange={(e) => onSelectVersion(Number(e.target.value))}
+              disabled={dirty > 0}
+            >
+              {dataset.versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {versionLabel(v, dataset)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="version-facts">
+            <span>{version.file_name}</span>
+            <span className="muted">
+              {formatNumber(version.row_count)}행 × {version.column_count}열 · {version.encoding.toUpperCase()} ·{" "}
+              {formatBytes(version.size_bytes)}
+            </span>
+            {version.note && <span className="muted">메모: {version.note}</span>}
+          </div>
+          <div className="version-run">
+            <IssueCounts run={run} />
+            <span className="muted small">검증 {formatDateTime(run?.finished_at)}</span>
+          </div>
+        </div>
+
+        <div className="actions">
+          {!editMode ? (
+            <>
+              <button className="btn primary" onClick={() => setEditMode(true)}>
+                ✎ 화면에서 수정
+              </button>
+              <a className="btn" href={api.exportXlsxUrl(version.id)}>
+                ⬇ 엑셀로 받기 (의심 셀 표시)
+              </a>
+              <button className="btn" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+                {upload.isPending ? "업로드 중…" : "⬆ 수정한 엑셀/CSV 올리기"}
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".xlsx,.csv"
+                hidden
+                onChange={(e) => onUpload(e.target.files?.[0])}
+              />
+              <span className="split-btn">
+                <a className="btn" href={api.exportCsvUrl(version.id, csvEncoding)}>
+                  ⬇ CSV
+                </a>
+                <select
+                  className="input"
+                  value={csvEncoding}
+                  onChange={(e) => setCsvEncoding(e.target.value as typeof csvEncoding)}
+                  aria-label="CSV 인코딩"
+                >
+                  <option value="original">원본 인코딩</option>
+                  <option value="utf-8">UTF-8</option>
+                  <option value="cp949">CP949</option>
+                </select>
+              </span>
+              <span className="spacer" />
+              <button className="btn ghost" disabled={revalidate.isPending} onClick={() => revalidate.mutate(version.id)}>
+                {revalidate.isPending ? "검증 중…" : "↻ 다시 검증"}
+              </button>
+              <ReviewButton datasetId={dataset.id} />
+            </>
+          ) : (
+            <>
+              <span className="edit-hint">
+                셀을 더블클릭해 수정 · 행 체크 후 삭제 표시 · Ctrl+Z 되돌리기 · 변경 {dirty}건
+              </span>
+              <button className="btn" onClick={markDeleted}>
+                선택 행 삭제/복원
+              </button>
+              <input
+                className="input note"
+                placeholder="수정 메모 (선택)"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <button className="btn primary" disabled={dirty === 0 || save.isPending} onClick={submit}>
+                {save.isPending ? "저장 중…" : "수정본으로 저장 + 재검증"}
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  resetEdits();
+                  setEditMode(false);
+                }}
+              >
+                취소
+              </button>
+            </>
+          )}
+        </div>
+        {(save.error || upload.error || revalidate.error) && (
+          <p className="error-text">{(save.error ?? upload.error ?? revalidate.error)?.message}</p>
+        )}
+        <div className="view-options">
+          <label className="check">
+            <input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} />
+            의심 행만 보기 ({formatNumber(index.rowsWithIssues.size)}행)
+          </label>
+          {version.parent_id !== null && (
+            <label className="check">
+              <input type="checkbox" checked={showDiff} onChange={(e) => setShowDiff(e.target.checked)} />
+              이전 버전 대비 변경 셀 표시 {diff ? `(${formatNumber(diff.changes.length)}칸)` : ""}
+            </label>
+          )}
+          <span className="legend">
+            <i className="sw sw-error" />오류 <i className="sw sw-warning" />경고 <i className="sw sw-info" />참고
+            <i className="sw sw-edited" />수정 중 <i className="sw sw-changed" />변경됨
+          </span>
+        </div>
+      </section>
+
+      {index.fileLevel.length > 0 && (
+        <section className="file-alerts">
+          {index.fileLevel.map((i) => (
+            <div key={i.id} className={`alert sev-border-${i.severity}`}>
+              <strong>[{i.rule_code}]</strong> {i.message}
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="workspace">
+        <div className="card grid-card">
+          {tableLoading && <p className="muted">표를 불러오는 중…</p>}
+          {table && (
+            <>
+              {table.total > table.rows.length && (
+                <p className="muted small">
+                  전체 {formatNumber(table.total)}행 중 {formatNumber(table.rows.length)}행만 표시합니다.
+                </p>
+              )}
+              <DataGrid
+                key={gridKey}
+                ref={gridRef}
+                table={table}
+                index={index}
+                editable={editMode}
+                onlyIssues={onlyIssues}
+                pendingEdits={pendingEdits}
+                deletedRows={deletedRows}
+                changedCells={changedCells}
+                onEdit={onEdit}
+              />
+            </>
+          )}
+        </div>
+        <IssuePanel
+          datasetId={dataset.id}
+          data={issuesData}
+          onSelect={(i: Issue) => gridRef.current?.focusCell(i.row_index, i.column_index)}
+        />
+      </section>
+    </>
+  );
+}

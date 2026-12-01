@@ -28,6 +28,8 @@ class IssueRecord:
     column_index: int | None = None
     column_name: str | None = None
     value: str | None = None
+    # 같은 규칙이 한 셀에 서로 다른 문제를 여러 개 낼 때 구분하는 안정적인 키 (검토해제 지문에 포함)
+    variant: str = ""
 
 
 @dataclass
@@ -60,6 +62,7 @@ class Rule(ABC):
         ctx: ValidationContext | None = None,
         value: str | None = None,
         severity: Severity | None = None,
+        variant: str = "",
     ) -> IssueRecord:
         column_name = None
         if col is not None and ctx is not None and col < len(ctx.table.header):
@@ -74,4 +77,5 @@ class Rule(ABC):
             column_index=col,
             column_name=column_name,
             value=value,
+            variant=variant,
         )

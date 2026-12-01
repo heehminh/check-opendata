@@ -7,8 +7,8 @@ import type { DatasetDetail, Issue, Version } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
 import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
-import { IssuePanel } from "@/features/issues/IssuePanel";
-import { formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
+import { excelRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
 
 export function DatasetPage() {
   const id = Number(useParams().id);
@@ -135,6 +135,7 @@ function VersionWorkspace({
   const [deletedRows, setDeletedRows] = useState<Set<number>>(new Set());
   const [note, setNote] = useState("");
   const [gridKey, setGridKey] = useState(0);
+  const [cellFocus, setCellFocus] = useState<CellFocus | null>(null);
   const [csvEncoding, setCsvEncoding] = useState<"original" | "utf-8" | "cp949">("original");
   const gridRef = useRef<DataGridHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -147,6 +148,19 @@ function VersionWorkspace({
   const changedCells = useMemo(
     () => (showDiff && diff ? new Set(diff.changes.map((c) => cellKey(c.row, c.col))) : undefined),
     [diff, showDiff],
+  );
+
+  /** 의심 항목(검토해제 포함)이 있는 셀을 클릭하면 이슈 패널을 그 셀의 사유 목록으로 전환 */
+  const selectCell = useCallback(
+    (row: number, col: number | null) => {
+      const hasIssues = issuesData?.issues.some(
+        (i) => i.row_index === row && (i.column_index === null || col === null || i.column_index === col),
+      );
+      if (!hasIssues) return;
+      const colName = col === null ? null : (table?.header[col] ?? `${col + 1}번째 열`);
+      setCellFocus({ row, col, label: colName ? `${excelRow(row)}행 · ${colName}` : `${excelRow(row)}행` });
+    },
+    [issuesData, table],
   );
 
   const onEdit = useCallback(
@@ -358,6 +372,7 @@ function VersionWorkspace({
                 deletedRows={deletedRows}
                 changedCells={changedCells}
                 onEdit={onEdit}
+                onCellSelect={selectCell}
               />
             </>
           )}
@@ -366,6 +381,8 @@ function VersionWorkspace({
           datasetId={dataset.id}
           data={issuesData}
           onSelect={(i: Issue) => gridRef.current?.focusCell(i.row_index, i.column_index)}
+          focus={cellFocus}
+          onClearFocus={() => setCellFocus(null)}
         />
       </section>
     </>

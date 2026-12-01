@@ -55,6 +55,7 @@ class JobKind(StrEnum):
     REVIEW = "review"  # 미검토/재검토 대상 다운로드 + 검증
     FULL = "full"  # sync → review
     REVALIDATE = "revalidate"  # 다운로드 없이 저장된 최신 원본 전체를 현재 규칙으로 다시 검증 (규칙 변경 후)
+    REFRESH = "refresh"  # 상태와 무관하게 검토 대상 전체를 포털에서 다시 받아 검토 (수집 항목이 늘었을 때 등)
 
 
 class JobStatus(StrEnum):

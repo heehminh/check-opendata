@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 from app.core.config import Settings
 from app.db.models import Severity
 from app.parsing.table import Table
+from app.validation.column_spec import ColumnSpecs, match_specs
 from app.validation.profile import ColumnProfile, build_profiles
 
 MAX_VALUE_LENGTH = 200
@@ -41,6 +42,11 @@ class ValidationContext:
     @cached_property
     def profiles(self) -> list[ColumnProfile]:
         return build_profiles(self.table, self.settings.type_inference_ratio)
+
+    @cached_property
+    def column_specs(self) -> ColumnSpecs:
+        """포털 컬럼 정의(데이터타입·최대길이·표현방식)와 헤더의 매칭. 정의가 없으면 available=False."""
+        return match_specs(self.table.header, self.portal_meta.get("columns"))
 
 
 class Rule(ABC):

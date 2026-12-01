@@ -82,7 +82,8 @@ def create_revision_from_table(
 
 def run_validation(db: Session, version: DatasetVersion, table: Table | None = None) -> ValidationRun:
     table = table or load_table(version)
-    result = validate(table, get_settings(), version.dataset.portal_meta)
+    # 규칙에는 상세 페이지 메타('전체 행', 'columns' 등)를 넘긴다. (portal_meta 는 {listing, detail} 구조)
+    result = validate(table, get_settings(), (version.dataset.portal_meta or {}).get("detail") or {})
     run = ValidationRun(
         version_id=version.id,
         error_count=result.count(Severity.ERROR),

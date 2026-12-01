@@ -19,14 +19,18 @@ log = logging.getLogger(__name__)
 REVIEW_TARGET_STATUSES = (ReviewStatus.PENDING, ReviewStatus.STALE, ReviewStatus.FAILED)
 
 
-def find_review_targets(db: Session, source_name: str) -> list[int]:
+def find_review_targets(db: Session, source_name: str, *, include_all: bool = False) -> list[int]:
+    """검토 대상 데이터셋 id. include_all=True 면 미검토/재검토필요뿐 아니라 검토 대상 확장자 전체."""
     stmt = (
         select(Dataset.id)
         .where(Dataset.source == source_name)
-        .where(Dataset.review_status.in_(REVIEW_TARGET_STATUSES))
         .where(Dataset.ext.in_(get_settings().target_extensions))
         .order_by(Dataset.id)
     )
+    if include_all:
+        stmt = stmt.where(Dataset.review_status != ReviewStatus.UNSUPPORTED)
+    else:
+        stmt = stmt.where(Dataset.review_status.in_(REVIEW_TARGET_STATUSES))
     return list(db.scalars(stmt))
 
 

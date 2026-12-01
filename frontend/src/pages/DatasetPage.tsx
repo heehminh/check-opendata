@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { useDataset, useDiff, useIssues, useReviewDataset, useRevalidate, useSaveEdits, useTable, useUpload } from "@/api/hooks";
 import { api } from "@/api/client";
-import type { DatasetDetail, Issue, Version } from "@/api/types";
+import type { DatasetDetail, Issue, PortalColumnDef, Version } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
 import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
@@ -63,8 +63,8 @@ function DatasetHeader({ dataset }: { dataset: DatasetDetail }) {
         <Meta label="최근 검토일" value={formatDateTime(dataset.last_reviewed_at)} />
         <Meta label="검토 기준 수정일" value={formatDate(dataset.reviewed_portal_updated_on)} />
         <Meta label="분류" value={dataset.category ?? "—"} />
-        <Meta label="업데이트 주기" value={detail["업데이트 주기"] || "—"} />
-        <Meta label="포털 표기 행 수" value={detail["전체 행"] || "—"} />
+        <Meta label="업데이트 주기" value={String(detail["업데이트 주기"] ?? "") || "—"} />
+        <Meta label="포털 표기 행 수" value={String(detail["전체 행"] ?? "") || "—"} />
         <Meta
           label="원본"
           value={
@@ -84,7 +84,45 @@ function DatasetHeader({ dataset }: { dataset: DatasetDetail }) {
           {dataset.last_error}
         </p>
       )}
+      <ColumnDefinitions columns={detail.columns} />
     </section>
+  );
+}
+
+/** 포털 '데이터 항목(컬럼) 정보' — 정의된 데이터타입·최대길이·표현방식이 C001~C004 검증의 기준 */
+function ColumnDefinitions({ columns }: { columns?: PortalColumnDef[] }) {
+  if (!columns) return <p className="muted small">포털 컬럼 정의: 아직 수집하지 않았습니다 ('전체 재수집' 또는 '포털에서 다시 받아 검토').</p>;
+  if (columns.length === 0) return <p className="muted small">포털 컬럼 정의: 포털에 게시된 정의가 없습니다.</p>;
+  return (
+    <details className="column-defs">
+      <summary>포털 컬럼 정의 {columns.length}개 (데이터타입·최대길이·표현방식 검증 기준)</summary>
+      <div className="table-wrap">
+        <table className="table compact">
+          <thead>
+            <tr>
+              <th>항목명</th>
+              <th>데이터타입</th>
+              <th>최대길이</th>
+              <th>표현방식</th>
+              <th>단위</th>
+              <th>설명</th>
+            </tr>
+          </thead>
+          <tbody>
+            {columns.map((c, i) => (
+              <tr key={`${c.name}-${i}`}>
+                <td>{c.name}</td>
+                <td>{c.data_type || "—"}</td>
+                <td>{c.max_length || "—"}</td>
+                <td>{c.format || "—"}</td>
+                <td>{c.unit || "—"}</td>
+                <td className="wrap">{c.description || ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }
 

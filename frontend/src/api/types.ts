@@ -2,7 +2,7 @@
 
 export type ReviewStatus = "pending" | "reviewed" | "stale" | "unavailable" | "failed" | "unsupported";
 export type Severity = "error" | "warning" | "info";
-export type JobKind = "sync" | "review" | "full" | "revalidate";
+export type JobKind = "sync" | "review" | "full" | "revalidate" | "refresh";
 export type JobStatus = "queued" | "running" | "success" | "failed";
 
 export interface RunSummary {
@@ -65,7 +65,7 @@ export interface DatasetListItem {
 export interface DatasetDetail extends DatasetListItem {
   list_type: string | null;
   portal_created_on: string | null;
-  portal_meta: { detail?: Record<string, string>; listing?: Record<string, unknown>; delisted?: boolean };
+  portal_meta: { detail?: PortalDetail; listing?: Record<string, unknown>; delisted?: boolean };
   current_version_id: number | null;
   versions: Version[];
 }
@@ -101,6 +101,36 @@ export interface StatusSummary {
   last_job: Job | null;
 }
 
+/** data.go.kr 상세 페이지 메타. '전체 행', '업데이트 주기' 등 키-값 + 컬럼 정의 */
+export interface PortalDetail {
+  [key: string]: unknown;
+  columns?: PortalColumnDef[];
+}
+
+/** 포털 '데이터 항목(컬럼) 정보' 표 한 줄 (원문 그대로) */
+export interface PortalColumnDef {
+  name: string;
+  name_en?: string;
+  description?: string;
+  domain?: string;
+  data_type?: string;
+  max_length?: string;
+  format?: string;
+  unit?: string;
+}
+
+/** 파일 컬럼과 매칭된 포털 컬럼 정의 */
+export interface ColumnSpec {
+  name: string;
+  data_type: "NUMERIC" | "CHAR" | "VARCHAR" | "OTHER";
+  data_type_label: string;
+  max_length: number | null;
+  format: string | null;
+  unit: string | null;
+  description: string;
+  summary: string;
+}
+
 export interface TableData {
   version_id: number;
   header: string[];
@@ -109,6 +139,7 @@ export interface TableData {
   total: number;
   encoding: string;
   columns: ColumnProfile[];
+  specs: (ColumnSpec | null)[]; // 헤더 index 별 포털 컬럼 정의
 }
 
 export interface Issue {

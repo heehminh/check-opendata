@@ -10,6 +10,7 @@ const KINDS: { kind: JobKind; hint: string }[] = [
   { kind: "full", hint: "목록을 다시 받고, 미검토·재검토필요 데이터를 검토합니다" },
   { kind: "sync", hint: "목록만 받아 새 데이터와 수정일 변경을 감지합니다" },
   { kind: "review", hint: "현재 미검토·재검토필요·수집오류 데이터만 검토합니다" },
+  { kind: "refresh", hint: "상태와 무관하게 CSV 전체를 포털에서 다시 받아 검토합니다 (컬럼 정의 등 수집 항목이 늘었을 때)" },
   { kind: "revalidate", hint: "파일을 다시 받지 않고, 저장된 최신 원본 전체를 현재 규칙으로 다시 검증합니다 (규칙 변경 후)" },
 ];
 

@@ -87,6 +87,18 @@ class TableOut(BaseModel):
     total: int
     encoding: str
     columns: list[dict[str, Any]]  # 최신 검증의 컬럼 프로파일
+    specs: list["ColumnSpecOut | None"] = []  # 헤더 index 별 포털 컬럼 정의 (없으면 None)
+
+
+class ColumnSpecOut(BaseModel):
+    name: str
+    data_type: str  # NUMERIC | CHAR | VARCHAR | OTHER
+    data_type_label: str  # 포털 표기 (예: '숫자형(NUMERIC)')
+    max_length: int | None
+    format: str | None
+    unit: str | None
+    description: str
+    summary: str  # 툴팁용 한 줄 요약
 
 
 class IssueOut(ORMModel):
@@ -182,3 +194,4 @@ class JobOut(ORMModel):
 
 
 StatusSummary.model_rebuild()
+TableOut.model_rebuild()

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.api.deps import DB, get_version_or_404
 from app.api.schemas import (
     CellChange,
+    ColumnSpecOut,
     DiffOut,
     EditRequest,
     IssueOut,
@@ -22,6 +23,7 @@ from app.db.models import DatasetVersion, Issue, ValidationRun
 from app.parsing.csv_io import write_csv
 from app.services import dismissal_service, excel_service, revision_service
 from app.services.version_service import load_table, run_validation
+from app.validation.column_spec import match_specs
 
 router = APIRouter(prefix="/versions", tags=["versions"])
 
@@ -49,6 +51,19 @@ def get_table(
     version = get_version_or_404(db, version_id)
     table = load_table(version)
     run = _latest_run(db, version_id)
+    detail = (version.dataset.portal_meta or {}).get("detail") or {}
+    matched = match_specs(table.header, detail.get("columns"))
+    specs = []
+    for i in range(len(table.header)):
+        s = matched.get(i)
+        specs.append(
+            ColumnSpecOut(
+                name=s.name, data_type=s.data_type.value, data_type_label=s.data_type_label,
+                max_length=s.max_length, format=s.format, unit=s.unit, description=s.description,
+                summary=s.describe(),
+            )
+            if s else None
+        )
     return TableOut(
         version_id=version.id,
         header=table.header,
@@ -57,6 +72,7 @@ def get_table(
         total=table.row_count,
         encoding=table.encoding,
         columns=(run.summary.get("columns", []) if run else []),
+        specs=specs,
     )
 
 

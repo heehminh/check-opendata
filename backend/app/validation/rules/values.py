@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from app.core.config import get_settings
 from app.db.models import Severity
 from app.validation.base import IssueRecord, Rule, ValidationContext
+from app.validation.column_spec import SpecType
 from app.validation.profile import ColumnProfile
 from app.validation.registry import register
 from app.validation.values import ValueType, is_missing_token
@@ -74,15 +75,21 @@ class TypeMismatchRule(Rule):
         for p in ctx.profiles:
             if p.inferred_type == ValueType.TEXT:
                 continue
+            spec = ctx.column_specs.get(p.index)
+            if spec is not None and spec.data_type == SpecType.NUMERIC:
+                continue  # 포털에 숫자형으로 정의된 컬럼은 C002(정의된 데이터타입)가 판정한다
+            spec_is_text = spec is not None and spec.data_type in (SpecType.CHAR, SpecType.VARCHAR)
             expected = _TYPE_LABEL[p.inferred_type]
-            # 코드/번호 컬럼(예: 열차번호 3001 / P3092)은 영문이 섞인 코드가 정상일 수 있어 경고로 낮춘다
-            is_code = p.inferred_type == ValueType.NUMBER and p.looks_like_identifier
+            # 코드/번호 컬럼(예: 열차번호 3001 / P3092)은 영문이 섞인 코드가 정상일 수 있어 경고로 낮춘다.
+            # 포털 정의가 문자형이면 문자 값이 허용되므로 역시 경고로 낮춘다.
+            is_code = (p.inferred_type == ValueType.NUMBER and p.looks_like_identifier) or spec_is_text
             for r, (v, cls) in enumerate(zip(p.values, p.classified, strict=True)):
                 if cls.type in (ValueType.EMPTY, p.inferred_type) or is_missing_token(v):
                     continue
                 if is_code:
+                    note = f" (포털 정의: {spec.data_type_label})" if spec_is_text and spec else ""
                     yield self.issue(
-                        f"'{p.name}' 코드 컬럼은 대부분({p.dominant_ratio:.0%}) 숫자인데 형식이 다른 코드입니다.",
+                        f"'{p.name}' 컬럼은 대부분({p.dominant_ratio:.0%}) {expected}인데 형식이 다른 값입니다{note}.",
                         row=r, col=p.index, ctx=ctx, value=v, severity=Severity.WARNING,
                     )
                 else:

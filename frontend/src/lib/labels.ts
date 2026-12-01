@@ -33,6 +33,7 @@ export const JOB_KIND_LABEL: Record<JobKind, string> = {
   sync: "목록 동기화",
   review: "검토 실행",
   revalidate: "전체 재검증",
+  refresh: "전체 재수집",
 };
 
 export const JOB_STATUS_LABEL: Record<JobStatus, string> = {

@@ -29,7 +29,25 @@ class Settings(BaseSettings):
 
     # 검증 임계값
     type_inference_ratio: float = 0.95  # 비어있지 않은 값의 이 비율 이상이 같은 타입이면 컬럼 타입으로 확정
-    required_fill_ratio: float = 0.9  # 이 비율 이상 채워진 컬럼의 빈 값은 '누락 의심'
+    # 필수 컬럼 판정 기준 (V001): 전체 행 수 구간별로 '이 비율 이상 채워진 컬럼'을 필수로 보고
+    # 그 빈칸을 누락 의심으로 표시.
+    # [최대 행 수, 최소 채움 비율] 오름차순, 마지막 구간은 최대 행 수 null(=그 이상 전부).
+    # 행이 적으면 빈칸 몇 개도 눈에 띄는 문제이고, 행이 많으면 같은 비율이라도 빈칸이 수십~수백 개라
+    # 원래 비워 두는 컬럼일 가능성이 커서 기준을 높인다. 환경변수 REQUIRED_FILL_TIERS='[[20,0.9],...]' 로 변경 가능
+    required_fill_tiers: list[tuple[int | None, float]] = [
+        (20, 0.90),  # ~20행: 빈칸 2개까지 (90%)
+        (100, 0.95),  # ~100행: 빈칸 5개까지 (95%)
+        (1_000, 0.98),  # ~1,000행: 빈칸 20개까지 (98%)
+        (10_000, 0.995),  # ~10,000행: 빈칸 50개까지 (99.5%)
+        (None, 0.999),  # 그 이상: 빈칸 0.1% 이하 (99.9%)
+    ]
+
+    def required_fill_ratio(self, row_count: int) -> float:
+        """행 수에 해당하는 구간의 필수 판정 채움 비율."""
+        for max_rows, ratio in self.required_fill_tiers:
+            if max_rows is None or row_count <= max_rows:
+                return ratio
+        return self.required_fill_tiers[-1][1]
     outlier_iqr_k: float = 3.0
     outlier_min_samples: int = 30
     outlier_max_ratio: float = 0.01  # 이상치 비율이 이보다 크면 분포 자체가 넓은 것으로 보고 해당 컬럼은 건너뜀

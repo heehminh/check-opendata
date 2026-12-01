@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 
+from app.core.config import get_settings
 from app.db.models import Severity
 from app.validation.base import IssueRecord, Rule, ValidationContext
 from app.validation.profile import ColumnProfile
@@ -21,23 +22,44 @@ _TYPE_LABEL = {
 _DATE_TYPES = (ValueType.DATE, ValueType.DATETIME, ValueType.YEAR_MONTH)
 
 
+def _pct(ratio: float) -> str:
+    """99.5% 처럼 필요한 자리까지만 (99.0% → 99%). 100% 미만이 '100%'로 반올림되지 않게 자릿수를 늘린다."""
+    for digits in range(1, 5):
+        text = f"{ratio * 100:.{digits}f}"
+        if ratio >= 1 or not text.startswith("100"):
+            break
+    return text.rstrip("0").rstrip(".") + "%"
+
+
 @register
 class MissingValueRule(Rule):
     code = "V001"
     title = "필수값 누락 의심"
-    description = "대부분 채워져 있는 컬럼에서 비어 있는 셀을 찾습니다."
+    description = (
+        "거의 다 채워진(필수로 보이는) 컬럼의 빈칸을 찾습니다. 필수 판정 기준은 전체 행 수에 따라 달라집니다: "
+        + ", ".join(
+            f"{'그 이상' if n is None else f'{n:,}행 이하'} {r * 100:g}%" for n, r in get_settings().required_fill_tiers
+        )
+        + " 이상 채워진 컬럼."
+    )
     severity = Severity.WARNING
     category = "value"
 
     def check(self, ctx: ValidationContext) -> Iterator[IssueRecord]:
-        threshold = ctx.settings.required_fill_ratio
+        total = ctx.table.row_count
+        threshold = ctx.settings.required_fill_ratio(total)
         for p in ctx.profiles:
             if not p.values or p.fill_ratio < threshold or p.fill_ratio == 1.0:
                 continue
+            blanks = len(p.values) - p.non_empty
             for r, v in enumerate(p.values):
                 if not v.strip():
-                    yield self.issue(f"'{p.name}' 컬럼은 {p.fill_ratio:.0%} 채워져 있는데 이 값이 비어 있습니다.",
-                                     row=r, col=p.index, ctx=ctx, value=v)
+                    yield self.issue(
+                        f"'{p.name}' 컬럼은 {total:,}행 중 {p.non_empty:,}행({_pct(p.fill_ratio)}) 채워져 있어 "
+                        f"필수로 보이는데 이 값이 비어 있습니다 "
+                        f"(빈칸 {blanks:,}개, {total:,}행 기준 필수 판정 {_pct(threshold)} 이상).",
+                        row=r, col=p.index, ctx=ctx, value=v,
+                    )
 
 
 @register

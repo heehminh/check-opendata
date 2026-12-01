@@ -227,3 +227,5 @@ node_modules/
 frontend/dist/
 backend/data/
 *.tsbuildinfo
+# Python 템플릿의 lib/ 규칙에서 프론트 소스 제외
+!frontend/src/lib/

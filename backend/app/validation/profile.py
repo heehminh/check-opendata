@@ -23,6 +23,10 @@ SIGNED_HINTS = (
     "좌표", "위도", "경도", "고도", "표고", "율", "률",
 )
 
+# 이름만으로 수량이라 단정할 수 없는 말 (지연시간 -1 = 조기 도착, 조정시간 -1 = 감산 조정일 수 있음).
+# 이런 컬럼은 이름 대신 값 분포(대부분 0 이상인데 음수가 드물게 섞였는가)로만 판단한다.
+AMBIGUOUS_SIGN_HINTS = ("지연", "조정", "보정", "오차", "시간", "시각")
+
 ROW_SEQUENCE_NAMES = frozenset({"순번", "연번", "번호", "일련번호", "no", "no.", "seq", "index", "idx", "순서"})
 
 
@@ -76,7 +80,7 @@ class ColumnProfile:
     def named_as_quantity(self) -> bool:
         """이름으로 보아 음수가 될 수 없는 수량 컬럼인가 (예: 신청건수, 인원, 역간거리, 운임)."""
         name = self.name.strip()
-        if self.named_as_signed:
+        if self.named_as_signed or any(h in name for h in AMBIGUOUS_SIGN_HINTS):
             return False
         base = name.split("(")[0].strip()  # '역간거리(km)' → '역간거리'
         return any(h in name for h in QUANTITY_HINTS) or (len(base) >= 2 and base.endswith("수") and base != "변수")

@@ -73,6 +73,16 @@ def test_negative_in_unnamed_column_is_warning_and_signed_columns_are_skipped() 
     assert v007 == [("측정값", "warning")]  # 99.5% 가 0 이상 → 경고, '기온'은 음수가 정상일 수 있어 제외
 
 
+def test_delay_or_adjustment_columns_are_not_assumed_quantities() -> None:
+    # 실제 사례: '발생지연시간수' -1 은 조기 도착일 수 있음 → 이름만으로 오류 처리하지 않고 분포로 판단
+    common = [str(i % 30) for i in range(100)] + ["-1"] * 20  # 음수가 흔함(17%) → 정상 데이터로 보고 표시 안 함
+    issues = validate(read_csv(_csv("발생지연시간수\n" + "\n".join(common) + "\n")), Settings()).issues
+    assert not [i for i in issues if i.rule_code == "V007"]
+    rare = [str(i % 30 + 1) for i in range(300)] + ["-1"]  # 음수가 드묾(0.3%) → 경고
+    issues = validate(read_csv(_csv("조정시간수\n" + "\n".join(rare) + "\n")), Settings()).issues
+    assert [i.severity for i in issues if i.rule_code == "V007"] == ["warning"]
+
+
 def test_code_column_mismatch_is_warning() -> None:
     body = "\n".join(str(3000 + i) for i in range(30))
     result = validate(read_csv(_csv("열차번호\n" + body + "\nP3092\n")), Settings())

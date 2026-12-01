@@ -79,6 +79,41 @@ class TypeMismatchRule(Rule):
 
 
 @register
+class NegativeQuantityRule(Rule):
+    code = "V007"
+    title = "음수 불가"
+    description = (
+        "건수·인원·횟수·거리·금액처럼 음수가 될 수 없는 수량 컬럼의 음수를 찾습니다(오류). "
+        "이름으로 알 수 없는 숫자 컬럼이라도 값의 99% 이상이 0 이상인데 음수가 섞여 있으면 경고합니다. "
+        "증감·차이·온도·좌표처럼 음수가 정상일 수 있는 컬럼은 제외합니다."
+    )
+    severity = Severity.ERROR
+    category = "value"
+
+    NON_NEGATIVE_RATIO = 0.99
+
+    def check(self, ctx: ValidationContext) -> Iterator[IssueRecord]:
+        for p in ctx.profiles:
+            spec = ctx.column_specs.get(p.index)
+            spec_numeric = spec is not None and spec.data_type == SpecType.NUMERIC
+            if p.named_as_signed or not (p.inferred_type == ValueType.NUMBER or spec_numeric):
+                continue
+            nums = p.numbers
+            negatives = [(r, n) for r, n in nums if n < 0]
+            if not negatives:
+                continue
+            if p.named_as_quantity:
+                severity, why = Severity.ERROR, "수량 컬럼은 음수가 될 수 없습니다"
+            elif (ratio := 1 - len(negatives) / len(nums)) >= self.NON_NEGATIVE_RATIO:
+                severity, why = Severity.WARNING, f"이 컬럼 값의 {ratio:.1%}가 0 이상인데 음수입니다"
+            else:
+                continue  # 음수가 흔한 컬럼은 음수가 정상인 데이터로 본다
+            for r, _ in negatives:
+                yield self.issue(f"'{p.name}' 에 음수가 있습니다 — {why}.", row=r, col=p.index, ctx=ctx,
+                                 value=p.values[r], severity=severity)
+
+
+@register
 class WhitespaceRule(Rule):
     code = "V003"
     title = "공백 이상"

@@ -12,6 +12,17 @@ IDENTIFIER_HINTS = (
 )
 
 
+# 음수가 될 수 없는 수량 컬럼을 나타내는 이름 (건수·인원·거리·금액 등). 이름이 '…수'로 끝나는 경우도 포함
+QUANTITY_HINTS = (
+    "건수", "인원", "횟수", "개수", "수량", "대수", "매수", "정원", "좌석", "거리", "연장", "길이", "면적",
+    "금액", "요금", "운임", "임율", "비용", "연령", "나이", "실적", "수송량", "물동량", "중량", "톤",
+)
+# 이름에 이런 말이 있으면 음수가 정상일 수 있음 (증감, 차이, 온도, 좌표 등)
+SIGNED_HINTS = (
+    "증감", "증가", "감소", "차이", "차액", "변동", "변화", "대비", "편차", "손익", "수지", "잔액", "온도", "기온",
+    "좌표", "위도", "경도", "고도", "표고", "율", "률",
+)
+
 ROW_SEQUENCE_NAMES = frozenset({"순번", "연번", "번호", "일련번호", "no", "no.", "seq", "index", "idx", "순서"})
 
 
@@ -50,6 +61,25 @@ class ColumnProfile:
             return False
         steps = sum(1 for a, b in zip(nums, nums[1:], strict=False) if b - a == 1)
         return steps / (len(nums) - 1) >= 0.95
+
+    @property
+    def numbers(self) -> list[tuple[int, float]]:
+        """(행 index, 숫자 값) — 숫자로 해석되는 셀만."""
+        return [(r, c.number) for r, c in enumerate(self.classified) if c.number is not None]
+
+    @property
+    def named_as_signed(self) -> bool:
+        """이름으로 보아 음수가 정상일 수 있는 컬럼인가 (예: 증감, 기온, 위도)."""
+        return any(h in self.name for h in SIGNED_HINTS)
+
+    @property
+    def named_as_quantity(self) -> bool:
+        """이름으로 보아 음수가 될 수 없는 수량 컬럼인가 (예: 신청건수, 인원, 역간거리, 운임)."""
+        name = self.name.strip()
+        if self.named_as_signed:
+            return False
+        base = name.split("(")[0].strip()  # '역간거리(km)' → '역간거리'
+        return any(h in name for h in QUANTITY_HINTS) or (len(base) >= 2 and base.endswith("수") and base != "변수")
 
     @property
     def looks_like_identifier(self) -> bool:

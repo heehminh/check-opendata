@@ -55,6 +55,24 @@ def test_open_end_sentinel_and_2400() -> None:
     assert "9999-12-31 로 통일" in issues[0].message
 
 
+def test_negative_quantity_is_error_and_big_counts_are_not_outliers() -> None:
+    # 실제 사례: 철도고객센터DB 예약집계 — 신청건수가 큰 건 정상, 음수는 오류
+    counts = [str(25 + i % 10) for i in range(200)] + ["87", "99", "-3"]
+    issues = validate(read_csv(_csv("집계일자,신청건수\n" + "\n".join(f"2023-01-01,{c}" for c in counts) + "\n")),
+                      Settings()).issues
+    v007 = [i for i in issues if i.rule_code == "V007"]
+    assert [(i.value, i.severity) for i in v007] == [("-3", "error")]
+    assert not [i for i in issues if i.rule_code == "D002"]  # 87, 99 는 이상치로 보지 않음
+
+
+def test_negative_in_unnamed_column_is_warning_and_signed_columns_are_skipped() -> None:
+    vals = [str(i) for i in range(1, 200)] + ["-9"]
+    body = "\n".join(f"{v},{v}" for v in vals)
+    issues = validate(read_csv(_csv("측정값,기온\n" + body + "\n")), Settings()).issues
+    v007 = [(i.column_name, i.severity) for i in issues if i.rule_code == "V007"]
+    assert v007 == [("측정값", "warning")]  # 99.5% 가 0 이상 → 경고, '기온'은 음수가 정상일 수 있어 제외
+
+
 def test_code_column_mismatch_is_warning() -> None:
     body = "\n".join(str(3000 + i) for i in range(30))
     result = validate(read_csv(_csv("열차번호\n" + body + "\nP3092\n")), Settings())
@@ -65,10 +83,12 @@ def test_code_column_mismatch_is_warning() -> None:
 def test_outlier_skips_heavy_tailed_columns() -> None:
     # 소수의 튀는 값만 잡는다
     body = "\n".join(["10"] * 200 + ["11"] * 200 + ["9999"])
-    assert _codes(_csv("인원\n" + body + "\n"))["D002"] == 1
+    assert _codes(_csv("측정값\n" + body + "\n"))["D002"] == 1
     # 넓게 퍼진 분포(10% 가 큰 값)는 건너뛴다
     body = "\n".join(["10"] * 180 + ["11"] * 180 + ["9999"] * 40)
-    assert _codes(_csv("인원\n" + body + "\n"))["D002"] == 0
+    assert _codes(_csv("측정값\n" + body + "\n"))["D002"] == 0
+    # '인원' 같은 수량 컬럼은 큰 값이 정상일 수 있어 이상치로 보지 않는다
+    assert _codes(_csv("인원\n" + "\n".join(["10"] * 200 + ["11"] * 200 + ["9999"]) + "\n"))["D002"] == 0
 
 
 def test_format_mix_and_whitespace_and_duplicates() -> None:

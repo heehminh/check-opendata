@@ -46,16 +46,19 @@ class DuplicateRowRule(Rule):
 class OutlierRule(Rule):
     code = "D002"
     title = "이상치 의심"
-    description = "숫자 컬럼에서 사분위범위(IQR) 기준으로 크게 벗어난 값을 찾습니다. 실제 값일 수 있어 확인용입니다."
+    description = (
+        "숫자 컬럼에서 사분위범위(IQR) 기준으로 크게 벗어난 값을 찾습니다. 실제 값일 수 있어 확인용입니다. "
+        "건수·인원·금액 같은 수량 컬럼은 큰 값이 정상일 수 있어 제외합니다(음수는 V007 에서 오류로 표시)."
+    )
     severity = Severity.INFO
     category = "consistency"
 
     def check(self, ctx: ValidationContext) -> Iterator[IssueRecord]:
         k = ctx.settings.outlier_iqr_k
         for p in ctx.profiles:
-            if p.inferred_type != ValueType.NUMBER or p.looks_like_identifier:
+            if p.inferred_type != ValueType.NUMBER or p.looks_like_identifier or p.named_as_quantity:
                 continue
-            nums = [(r, c.number) for r, c in enumerate(p.classified) if c.number is not None]
+            nums = p.numbers
             if len(nums) < ctx.settings.outlier_min_samples:
                 continue
             q1, _, q3 = statistics.quantiles([n for _, n in nums], n=4)
@@ -63,6 +66,8 @@ class OutlierRule(Rule):
             if iqr == 0:
                 continue
             low, high = q1 - k * iqr, q3 + k * iqr
+            if low < 0 <= min(n for _, n in nums):
+                low = 0.0  # 음수가 하나도 없는 컬럼에 '-41 ~ 85' 같은 범위를 보여 주지 않는다
             outliers = [(r, n) for r, n in nums if n < low or n > high]
             # 벗어난 값이 많으면 원래 분포가 넓은(치우친) 데이터로 보고 건너뛴다 — 소수의 튀는 값만 잡는다
             if len(outliers) > len(nums) * ctx.settings.outlier_max_ratio:

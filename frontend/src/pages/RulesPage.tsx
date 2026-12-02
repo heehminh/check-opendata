@@ -38,7 +38,7 @@ export function RulesPage() {
                 <td>
                   <SeverityBadge severity={r.severity} />
                 </td>
-                <td>{r.description}</td>
+                <td className="wrap">{r.description}</td>
               </tr>
             ))}
           </tbody>

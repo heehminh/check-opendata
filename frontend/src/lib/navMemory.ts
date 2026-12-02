@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 const LAST_VIEWED_KEY = "lastViewedDataset";
+const LIST_SEARCH_KEY = "listSearch";
 const SCROLL_KEY_PREFIX = "listScroll:";
 
 export function rememberViewed(datasetId: number) {
@@ -14,6 +15,23 @@ export function rememberViewed(datasetId: number) {
     localStorage.setItem(LAST_VIEWED_KEY, String(datasetId));
   } catch {
     /* 저장 불가 */
+  }
+}
+
+/** 목록의 정렬·필터·페이지(주소 쿼리)를 기억. 데이터 화면의 '← 목록'이 같은 상태로 돌아가기 위함 */
+export function rememberListSearch(search: string) {
+  try {
+    sessionStorage.setItem(LIST_SEARCH_KEY, search);
+  } catch {
+    /* 저장 불가 */
+  }
+}
+
+export function listHref(): string {
+  try {
+    return `/${sessionStorage.getItem(LIST_SEARCH_KEY) ?? ""}`;
+  } catch {
+    return "/";
   }
 }
 

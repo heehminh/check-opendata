@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 
 import {
   useDataset,
@@ -15,6 +15,7 @@ import {
 import { api, TABLE_CHUNK } from "@/api/client";
 import type { DatasetDetail, Issue, Note, PortalColumnDef, Version } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
+import { ListLink } from "@/components/ListLink";
 import { ManualCheck } from "@/components/ManualCheck";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
 import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
@@ -69,7 +70,7 @@ function DatasetHeader({ dataset }: { dataset: DatasetDetail }) {
   return (
     <section className="card dataset-header">
       <div className="crumbs">
-        <Link to="/">← 목록</Link>
+        <ListLink>← 목록</ListLink>
       </div>
       <div className="dataset-title">
         <h1>{dataset.title}</h1>

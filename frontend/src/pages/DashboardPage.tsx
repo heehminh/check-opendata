@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 
 import { useDatasets, useSummary } from "@/api/hooks";
@@ -7,7 +7,7 @@ import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { JobPanel } from "@/components/JobPanel";
 import { ManualCheck } from "@/components/ManualCheck";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
-import { lastViewed, useScrollMemory } from "@/lib/navMemory";
+import { lastViewed, rememberListSearch, useScrollMemory } from "@/lib/navMemory";
 import { STATUS_HINT, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
 
 const PAGE_SIZE = 50;
@@ -96,7 +96,9 @@ function DatasetTable({
   const [search, setSearch] = useState(query.q ?? "");
   // 데이터 화면에서 돌아오면: 마지막으로 연 데이터 행을 표시하고 스크롤 위치를 복원
   const [recentId] = useState(lastViewed);
-  useScrollMemory(useLocation().search, !!data);
+  const { search: listSearch } = useLocation();
+  useScrollMemory(listSearch, !!data);
+  useEffect(() => rememberListSearch(listSearch), [listSearch]);
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const page = query.page ?? 1;
 

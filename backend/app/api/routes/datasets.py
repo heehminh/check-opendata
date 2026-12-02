@@ -81,12 +81,13 @@ def list_datasets(
         stmt = stmt.where(~manual_check_service.current_clause())
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    # 마지막은 항상 id: 값이 같은 행(오류 0건 등)의 순서가 요청마다 바뀌지 않도록
     order = {
-        "updated": [Dataset.portal_updated_on.desc().nulls_last(), Dataset.id],
-        "reviewed": [Dataset.last_reviewed_at.desc().nulls_last(), Dataset.id],
+        "updated": [Dataset.portal_updated_on.desc().nulls_last()],
+        "reviewed": [Dataset.last_reviewed_at.desc().nulls_last()],
         "errors": [ValidationRun.error_count.desc().nulls_last(), ValidationRun.warning_count.desc().nulls_last()],
         "title": [Dataset.title],
-    }[sort]
+    }[sort] + [Dataset.id]
     rows = db.scalars(
         stmt.options(selectinload(Dataset.current_run)).order_by(*order).offset((page - 1) * size).limit(size)
     ).all()

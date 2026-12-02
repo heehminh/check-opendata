@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from "react-router-dom";
 
+import { ListLink } from "@/components/ListLink";
 import { useTheme } from "@/lib/theme";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DatasetPage } from "@/pages/DatasetPage";
@@ -17,7 +18,7 @@ export function App() {
           <span className="brand-sub">한국철도공사 · CSV</span>
         </Link>
         <nav>
-          <Link to="/">대시보드</Link>
+          <ListLink>대시보드</ListLink>
           <Link to="/notes">메모</Link>
           <Link to="/rules">검증 규칙</Link>
           <button

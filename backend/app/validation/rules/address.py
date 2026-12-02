@@ -1,4 +1,4 @@
-"""주소 규칙: 시도명 오타, 시도명 표기 혼용, 옛 이름·새 이름 혼용, 시도명 누락, 시도와 시군구 불일치."""
+"""주소 규칙: 시도명 오타·표기 혼용·옛 이름 혼용·누락, 시도와 시군구 불일치, 시와 일반구 불일치·붙여쓰기."""
 
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -16,7 +16,7 @@ from app.validation.korean import (
 )
 from app.validation.profile import ColumnProfile
 from app.validation.registry import register
-from app.validation.sigungu import SIGUNGU_OWNERS
+from app.validation.sigungu import GU_NAMES, SIGUNGU_OWNERS, gu_mismatch, parse_sigungu, split_si_gu
 from app.validation.values import ValueType
 
 ADDRESS_HINTS = ("주소", "소재지", "address", "Address", "ADDRESS")
@@ -30,17 +30,25 @@ def _first_token(value: str) -> str:
     return parts[0] if parts else ""
 
 
-def _second_token(value: str) -> str:
-    parts = value.split()
+def _after_first(value: str) -> str:
+    """주소에서 첫 단어(시도명)를 뺀 나머지."""
+    parts = value.split(maxsplit=1)
     return parts[1] if len(parts) > 1 else ""
 
 
 def _split_glued(token: str) -> tuple[str, str] | None:
-    """'경북영천시' → ('경북', '영천시'): 시도 표기 뒤에 시군구가 붙어 있으면 나눠서 돌려준다."""
+    """시도 표기 뒤에 시군구가 붙어 있으면 나눈다.
+
+    '경북영천시' → ('경북', '영천시'), '경북포항시남구' → ('경북', '포항시 남구')
+    """
     for form in sorted(SIDO_LOOKUP, key=len, reverse=True):
+        if not token.startswith(form):
+            continue
         rest = token[len(form):]
-        if token.startswith(form) and rest in SIGUNGU_OWNERS:
+        if rest in SIGUNGU_OWNERS:
             return form, rest
+        if si_gu := split_si_gu(rest):
+            return form, f"{si_gu[0]} {si_gu[1]}"
     return None
 
 
@@ -67,10 +75,10 @@ def _is_sido_column(p: ColumnProfile) -> bool:
 
 
 def _is_sigungu_column(p: ColumnProfile) -> bool:
-    """값이 시군구로 시작하는 컬럼 (예: '양양군', '수원시 장안구')."""
-    if p.inferred_type != ValueType.TEXT or not p.non_empty:
+    """값이 시군구로 시작하는 컬럼 (예: '양양군', '수원시 장안구', '포항시남구'). 주소 컬럼은 제외."""
+    if p.inferred_type != ValueType.TEXT or not p.non_empty or _is_address_column(p):
         return False
-    return sum(1 for v in p.values if _first_token(v) in SIGUNGU_OWNERS) / p.non_empty >= 0.6
+    return sum(1 for v in p.values if parse_sigungu(v)) / p.non_empty >= 0.6
 
 
 @register
@@ -78,11 +86,12 @@ class SidoNameRule(Rule):
     code = "A001"
     title = "주소 시도·시군구"
     description = (
-        "주소 컬럼의 첫 단어(시도명)와 둘째 단어(시군구)를 검사합니다. 사전에 없는 오타(예: 경뷱→경북), "
+        "주소 컬럼의 시도명, 시군구, 일반구를 검사합니다. 사전에 없는 오타(예: 경뷱→경북), "
         "같은 컬럼 안의 표기 혼용(전남/전라남도, 대구/대구시), 같은 시도의 옛 이름·새 이름 혼용"
         "(강원도/강원특별자치도), 시도명 없이 시군구로 시작하는 주소, "
-        "시도와 맞지 않는 시군구(예: 경북 순천시)를 찾습니다. 시도와 시군구가 따로 된 컬럼(우편번호 표 등)도 "
-        "같은 행끼리 대조합니다. 시군구는 통합·편입 전 옛 이름(예: 경북 군위군, 경남 마산시)도 맞는 것으로 봅니다."
+        "시도와 맞지 않는 시군구(예: 경북 순천시), 시와 맞지 않는 구(예: 수원시 분당구), "
+        "시와 구를 붙여 쓴 주소(예: 포항시남구)를 찾습니다. 시도와 시군구가 따로 된 컬럼(우편번호 표 등)도 "
+        "같은 행끼리 대조합니다. 통합·편입 전 옛 이름(예: 경북 군위군, 경남 마산시 합포구)도 맞는 것으로 봅니다."
     )
     severity = Severity.WARNING
     category = "value"
@@ -94,29 +103,52 @@ class SidoNameRule(Rule):
         yield from self._check_column_pairs(ctx)
 
     def _check_column_pairs(self, ctx: ValidationContext) -> Iterator[IssueRecord]:
-        """시도 컬럼과 시군구 컬럼이 따로 있으면 같은 행끼리 대조 (시군구 컬럼 왼쪽의 가장 가까운 시도 컬럼과 짝)."""
+        """시군구 컬럼(예: 우편번호 표의 '시군구'): 시와 구가 맞는지, 시와 구를 붙여 쓴 표기가 섞였는지,
+        시도 컬럼이 따로 있으면 같은 행의 시도와 맞는지 (시군구 컬럼 왼쪽의 가장 가까운 시도 컬럼과 짝)."""
         sido_cols = [p for p in ctx.profiles if _is_sido_column(p)]
-        if not sido_cols:
-            return
         for sg in ctx.profiles:
-            if sg in sido_cols or not _is_sigungu_column(sg):
+            if not _is_sigungu_column(sg):
                 continue
             left = [p for p in sido_cols if p.index < sg.index]
-            sd = left[-1] if left else sido_cols[0]
-            for r, (sv, gv) in enumerate(zip(sd.values, sg.values, strict=False)):
-                hit = SIDO_LOOKUP.get(sv.strip())
-                sigungu = _first_token(gv)
-                owners = SIGUNGU_OWNERS.get(sigungu)
-                if not hit or not owners or hit[0].short in owners:
-                    continue
-                owner = _only_owner(sigungu)
-                where = (f"{owner.short}에 있습니다. '{sd.name}' 이(가) '{sido_form(owner, hit[1])}' 이어야 하는지 "
-                         "확인해 주세요." if owner else f"{', '.join(sorted(owners))}에 있습니다.")
-                yield self.issue(
-                    f"시도와 시군구 불일치: 같은 행의 '{sd.name}' 은(는) '{sv.strip()}' 인데 "
-                    f"'{sigungu}' 은(는) {where}",
-                    row=r, col=sg.index, ctx=ctx, value=gv, severity=Severity.ERROR, variant="sigungu",
-                )
+            sd = left[-1] if left else (sido_cols[0] if sido_cols else None)
+            rows = [(r, parsed) for r, gv in enumerate(sg.values) if (parsed := parse_sigungu(gv))]
+            # 시와 구를 붙여 쓴 값('포항시남구')과 띄어 쓴 값('수원시 장안구')이 섞이면 적은 쪽을 표시
+            # (같은 수면 붙여 쓴 쪽). 컬럼 전체가 한 가지로 일관되면 표시하지 않는다.
+            n_glued = sum(1 for _, (_, _, glued) in rows if glued)
+            n_spaced = sum(1 for _, (_, gu, glued) in rows if not glued and gu in GU_NAMES)
+            flag_glued = n_glued <= n_spaced
+            for r, (si, gu, glued) in rows:
+                if n_glued and n_spaced and gu in GU_NAMES and glued == flag_glued:
+                    msg = (f"대부분 시와 구를 띄어 쓰는데({n_spaced}건) '{si}{gu}' 는 붙여 썼습니다. '{si} {gu}'"
+                           if glued else
+                           f"대부분 시와 구를 붙여 쓰는데({n_glued}건) '{si} {gu}' 는 띄어 썼습니다. '{si}{gu}'")
+                    yield self.issue(f"시와 구 표기 혼용: 같은 컬럼에서 {msg} 로 맞추기를 권장합니다.",
+                                     row=r, col=sg.index, ctx=ctx, value=sg.values[r], variant="gu-space")
+                hit = SIDO_LOOKUP.get(sd.values[r].strip()) if sd and r < len(sd.values) else None
+                if sd and hit and hit[0].short not in SIGUNGU_OWNERS[si]:
+                    yield self._pair_sido_mismatch(ctx, sg, sd, r, si, hit[1])
+                else:
+                    yield from self._gu_issue(ctx, sg, r, si, gu)
+
+    def _pair_sido_mismatch(
+        self, ctx: ValidationContext, sg: ColumnProfile, sd: ColumnProfile, r: int, si: str, style: SidoStyle,
+    ) -> IssueRecord:
+        owner = _only_owner(si)
+        if owner:
+            where = (f"{owner.short}에 있습니다. '{sd.name}' 이(가) '{sido_form(owner, style)}' 이어야 "
+                     "하는지 확인해 주세요.")
+        else:
+            where = f"{', '.join(sorted(SIGUNGU_OWNERS[si]))}에 있습니다."
+        return self.issue(
+            f"시도와 시군구 불일치: 같은 행의 '{sd.name}' 은(는) '{sd.values[r].strip()}' 인데 '{si}' 은(는) {where}",
+            row=r, col=sg.index, ctx=ctx, value=sg.values[r], severity=Severity.ERROR, variant="sigungu",
+        )
+
+    def _gu_issue(self, ctx: ValidationContext, p: ColumnProfile, r: int, si: str, gu: str) -> Iterator[IssueRecord]:
+        """시 다음의 구가 그 시의 구가 아니면 오류 (예: 수원시 분당구 → 분당구는 성남시)."""
+        if gu and (problem := gu_mismatch(si, gu)):
+            yield self.issue(f"시와 구 불일치: {problem}", row=r, col=p.index, ctx=ctx, value=p.values[r],
+                             severity=Severity.ERROR, variant="gu")
 
     def _check_column(self, ctx: ValidationContext, p: ColumnProfile) -> Iterator[IssueRecord]:
         parsed: list[tuple[int, str, Sido | None, SidoStyle | None]] = []
@@ -184,12 +216,18 @@ class SidoNameRule(Rule):
                              row=r, col=p.index, ctx=ctx, value=v, severity=Severity.ERROR)
         elif not has_sido:
             return
-        elif token in SIGUNGU_OWNERS:
-            owner = _only_owner(token)
-            how = (f"'{sido_form(owner, major_style, preferred_full(owner))} {token}' 처럼"
-                   if owner and major_style else "다른 주소처럼")
-            yield self.issue(f"시도명 없이 '{token}' 으로 시작합니다. {how} 시도명을 앞에 붙여 주세요.",
-                             row=r, col=p.index, ctx=ctx, value=v)
+        elif parsed := parse_sigungu(v):
+            si, gu, glued = parsed
+            owner = _only_owner(si)
+            prefix = f"{sido_form(owner, major_style, preferred_full(owner))} " if owner and major_style else ""
+            if glued:
+                msg = (f"시도명 없이 '{token}' 으로 시작하고, 시와 구 사이 띄어쓰기도 없습니다. "
+                       f"'{prefix}{si} {gu}' 처럼 써 주세요.")
+            else:
+                how = f"'{prefix}{si}' 처럼" if prefix else "다른 주소처럼"
+                msg = f"시도명 없이 '{si}' 으로 시작합니다. {how} 시도명을 앞에 붙여 주세요."
+            yield self.issue(msg, row=r, col=p.index, ctx=ctx, value=v)
+            yield from self._gu_issue(ctx, p, r, si, gu)
         elif glued := _split_glued(token):
             yield self.issue(f"시도명과 시군구 사이에 띄어쓰기가 없습니다. '{token}' → '{glued[0]} {glued[1]}'",
                              row=r, col=p.index, ctx=ctx, value=v)
@@ -198,17 +236,29 @@ class SidoNameRule(Rule):
         self, ctx: ValidationContext, p: ColumnProfile, r: int,
         sido: Sido, style: SidoStyle, preferred_full: PreferredFull,
     ) -> Iterator[IssueRecord]:
-        """둘째 단어가 아는 시군구인데 그 시도에 없으면 불일치. 사전에 없는 단어(도로명, 읍면 등)는 판단하지 않는다."""
+        """시도명 다음의 시군구(와 일반구) 검사. 사전에 없는 단어(도로명, 읍면 등)는 판단하지 않는다.
+
+        - 시와 구를 붙여 씀 ('경북 포항시남구') → 띄어쓰기 안내
+        - 시군구가 그 시도에 없음 ('경북 순천시') → 오류
+        - 구가 그 시에 없음 ('경기 수원시 분당구') → 오류
+        """
         v = p.values[r]
-        sigungu = _second_token(v)
-        owners = SIGUNGU_OWNERS.get(sigungu)
-        if not owners or sido.short in owners:
+        parsed = parse_sigungu(_after_first(v))
+        if not parsed:
             return
-        owner = _only_owner(sigungu)
-        if owner:
-            fixed = sido_form(owner, style, preferred_full(owner))
-            hint = f"'{sigungu}' 은(는) {owner.short}에 있습니다. 시도명이 '{fixed}' 이어야 하는지 확인해 주세요."
-        else:
-            hint = f"'{sigungu}' 은(는) {', '.join(sorted(owners))}에 있습니다."
-        yield self.issue(f"시도와 시군구 불일치: {sido.short}에는 '{sigungu}' 이(가) 없습니다. {hint}",
-                         row=r, col=p.index, ctx=ctx, value=v, severity=Severity.ERROR, variant="sigungu")
+        si, gu, glued = parsed
+        if glued:
+            yield self.issue(f"시와 구 사이에 띄어쓰기가 없습니다. '{si}{gu}' → '{si} {gu}'",
+                             row=r, col=p.index, ctx=ctx, value=v, variant="gu-space")
+        owners = SIGUNGU_OWNERS[si]
+        if sido.short not in owners:
+            owner = _only_owner(si)
+            if owner:
+                fixed = sido_form(owner, style, preferred_full(owner))
+                hint = f"'{si}' 은(는) {owner.short}에 있습니다. 시도명이 '{fixed}' 이어야 하는지 확인해 주세요."
+            else:
+                hint = f"'{si}' 은(는) {', '.join(sorted(owners))}에 있습니다."
+            yield self.issue(f"시도와 시군구 불일치: {sido.short}에는 '{si}' 이(가) 없습니다. {hint}",
+                             row=r, col=p.index, ctx=ctx, value=v, severity=Severity.ERROR, variant="sigungu")
+            return
+        yield from self._gu_issue(ctx, p, r, si, gu)

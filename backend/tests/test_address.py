@@ -129,3 +129,54 @@ def test_separate_columns_mismatch_is_error_on_sigungu_cell() -> None:
     [issue] = _pairs(PAIRS * 3 + [("경북", "순천시")])
     assert issue.severity == "error" and issue.column_name == "시군구" and issue.row_index == len(PAIRS) * 3
     assert "'시도' 은(는) '경북' 인데 '순천시' 은(는) 전남에 있습니다" in issue.message
+
+
+def test_general_gu_dictionary() -> None:
+    from app.validation.sigungu import GENERAL_GU, SIGUNGU, gu_mismatch, split_si_gu
+
+    cities = {n for v in SIGUNGU.values() for n in v}
+    assert set(GENERAL_GU) <= cities  # 일반구가 있는 시는 모두 시군구 사전에 있어야 함
+    assert split_si_gu("포항시남구") == ("포항시", "남구")
+    assert split_si_gu("수원시장안구") == ("수원시", "장안구")
+    assert split_si_gu("남양주시") is None and split_si_gu("동대구") is None
+    assert gu_mismatch("수원시", "장안구") is None
+    assert gu_mismatch("수원시", "조원동") is None  # 구가 아닌 단어는 판단하지 않음
+    assert gu_mismatch("마산시", "합포구") is None  # 옛 이름
+    assert "성남시" in (gu_mismatch("수원시", "분당구") or "")
+    assert "구가 없습니다" in (gu_mismatch("광명시", "중구") or "")
+
+
+GU_ROWS = ["경기 수원시 장안구 정자로 1", "경기 성남시 분당구 판교로 2", "경북 포항시 남구 대잠동",
+           "충남 천안시 동남구 대흥로 3", "경남 창원시 마산합포구 3·15대로", "경기 광명시 광명로 4"]
+
+
+def test_gu_not_in_city_is_error() -> None:
+    [issue] = _a001(GU_ROWS * 3 + ["경기 수원시 분당구 정자일로 5"])
+    assert issue.severity == "error" and "수원시에는 '분당구'" in issue.message and "성남시" in issue.message
+
+
+def test_si_gu_glued_in_address() -> None:
+    issues = _a001(GU_ROWS * 3 + ["경북 포항시남구 대잠동", "포항시북구 흥해읍"])
+    messages = " ".join(i.message for i in issues)
+    assert "'포항시남구' → '포항시 남구'" in messages
+    assert "'경북 포항시 북구' 처럼 써 주세요" in messages
+    assert all(i.severity == "warning" for i in issues)
+
+
+def test_glued_si_gu_with_wrong_gu_reports_both() -> None:
+    issues = _a001(GU_ROWS * 3 + ["경기 수원시분당구 정자일로 5"])
+    assert {i.severity for i in issues} == {"warning", "error"}
+
+
+def test_gu_in_sigungu_column() -> None:
+    pairs = [("경기", "수원시 장안구"), ("경북", "포항시 남구"), ("강원", "양양군"), ("인천", "남동구")] * 3
+    [issue] = _pairs(pairs + [("경기", "수원시 분당구")])
+    assert issue.column_name == "시군구" and "수원시에는 '분당구'" in issue.message
+
+
+def test_glued_minority_in_sigungu_column() -> None:
+    pairs = [("경기", "수원시 장안구"), ("경북", "포항시 남구"), ("강원", "양양군")] * 3
+    [issue] = _pairs(pairs + [("경북", "포항시북구")])
+    assert "시와 구 표기 혼용" in issue.message and "'포항시 북구'" in issue.message
+    # 컬럼 전체가 붙여 쓰기로 일관되면 표시하지 않음
+    assert _pairs([("경기", "수원시장안구"), ("경북", "포항시남구"), ("강원", "양양군")] * 3) == []

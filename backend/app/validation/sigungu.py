@@ -77,6 +77,70 @@ OLD_SIGUNGU: dict[str, tuple[str, ...]] = {
 }
 
 
+# 일반구(자치구가 아닌 행정구)가 있는 시 → 일반구. 주소에서는 '수원시 장안구'처럼 시 다음에 온다.
+GENERAL_GU: dict[str, tuple[str, ...]] = {
+    "수원시": ("장안구", "권선구", "팔달구", "영통구"),
+    "성남시": ("수정구", "중원구", "분당구"),
+    "안양시": ("만안구", "동안구"),
+    "안산시": ("상록구", "단원구"),
+    "고양시": ("덕양구", "일산동구", "일산서구"),
+    "용인시": ("처인구", "기흥구", "수지구"),
+    "부천시": ("원미구", "소사구", "오정구"),  # 2016 폐지 → 2024 다시 설치
+    "화성시": ("만세구", "효행구", "병점구", "동탄구"),  # 2026-02 신설
+    "청주시": ("상당구", "서원구", "흥덕구", "청원구"),
+    "천안시": ("동남구", "서북구"),
+    "전주시": ("완산구", "덕진구"),
+    "포항시": ("남구", "북구"),
+    "창원시": ("의창구", "성산구", "마산합포구", "마산회원구", "진해구"),
+}
+
+OLD_GENERAL_GU: dict[str, tuple[str, ...]] = {
+    "고양시": ("일산구",),  # 2005 일산동구·일산서구로 분구
+    "마산시": ("합포구", "회원구"),  # 2010 창원시 통합 → 마산합포구·마산회원구
+}
+
+
+def _build_general_gu() -> dict[str, frozenset[str]]:
+    merged: dict[str, set[str]] = defaultdict(set)
+    for table in (GENERAL_GU, OLD_GENERAL_GU):
+        for si, names in table.items():
+            merged[si].update(names)
+    return {si: frozenset(s) for si, s in merged.items()}
+
+
+GENERAL_GU_ALL: dict[str, frozenset[str]] = _build_general_gu()  # 시 → 일반구 (현재 + 옛 이름)
+
+# 구 이름 전체 (일반구 + 광역시 자치구). 시 다음의 단어가 이 중 하나일 때만 '구'로 보고 대조한다
+GU_NAMES: frozenset[str] = frozenset(
+    {gu for names in GENERAL_GU_ALL.values() for gu in names}
+    | {name for table in (SIGUNGU, OLD_SIGUNGU) for names in table.values() for name in names if name.endswith("구")}
+)
+
+GU_CITIES: dict[str, frozenset[str]] = {  # 일반구 → 그 구가 있는(있었던) 시들
+    gu: frozenset(si for si, names in GENERAL_GU_ALL.items() if gu in names)
+    for gu in {g for names in GENERAL_GU_ALL.values() for g in names}
+}
+
+
+def split_si_gu(token: str) -> tuple[str, str] | None:
+    """'포항시남구' → ('포항시', '남구'): 시 뒤에 구가 붙어 있으면 나눠서 돌려준다."""
+    for si in _CITIES_LONGEST_FIRST:
+        if token.startswith(si) and token[len(si):] in GU_NAMES:
+            return si, token[len(si):]
+    return None
+
+
+def gu_mismatch(si: str, gu: str) -> str | None:
+    """시 다음의 구가 그 시의 일반구가 아니면 설명 문구. 구 이름이 아니면(읍·면·동, 도로명 등) None."""
+    own = GENERAL_GU_ALL.get(si, frozenset())
+    if gu not in GU_NAMES or gu in own:
+        return None
+    where = f"{si}의 구: {', '.join(GENERAL_GU.get(si) or sorted(own))}" if own else f"{si}에는 구가 없습니다"
+    others = sorted(GU_CITIES.get(gu, ()))
+    hint = f" '{gu}' 은(는) {', '.join(others)}에 있습니다." if others else ""
+    return f"{si}에는 '{gu}' 이(가) 없습니다 ({where}).{hint}"
+
+
 def _build() -> dict[str, frozenset[str]]:
     owners: dict[str, set[str]] = defaultdict(set)
     for table in (SIGUNGU, OLD_SIGUNGU):
@@ -87,3 +151,20 @@ def _build() -> dict[str, frozenset[str]]:
 
 
 SIGUNGU_OWNERS: dict[str, frozenset[str]] = _build()  # 시군구 → 그 이름이 있는(있었던) 시도 약칭들
+_CITIES_LONGEST_FIRST = sorted((n for n in SIGUNGU_OWNERS if n.endswith("시")), key=len, reverse=True)
+
+
+def parse_sigungu(text: str) -> tuple[str, str, bool] | None:
+    """시군구 부분 '수원시 장안구' / '포항시남구' / '양양군' → (시군구, 구, 붙여 썼는지). 아는 시군구가 아니면 None.
+
+    text 는 시군구로 시작하는 문자열 (주소에서 시도명을 뺀 나머지, 또는 시군구 컬럼 값).
+    """
+    parts = text.split()
+    if not parts:
+        return None
+    if parts[0] in SIGUNGU_OWNERS:
+        gu = parts[1] if len(parts) > 1 and parts[0].endswith("시") else ""
+        return parts[0], gu, False
+    if glued := split_si_gu(parts[0]):
+        return glued[0], glued[1], True
+    return None

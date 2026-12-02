@@ -44,3 +44,88 @@ def test_city_style_and_missing_sido() -> None:
 
 def test_consistent_column_has_no_issue() -> None:
     assert _a001(ROWS * 3) == []
+
+
+def test_sigungu_dictionary_counts() -> None:
+    from app.validation.sigungu import SIGUNGU
+
+    # 기초자치단체 226 + 2026-07 인천 개편(중구·동구 → 제물포구·영종구, 서구 → 서구·검단구)으로 +1, 제주 행정시 2
+    assert sum(len(v) for k, v in SIGUNGU.items() if k != "제주") == 227
+    assert len(SIGUNGU) == 17
+
+
+def test_sigungu_not_in_sido_is_error_with_suggestion() -> None:
+    [issue] = _a001(ROWS * 3 + ["경북 순천시 역전길 1"])
+    assert issue.severity == "error"
+    assert "경북에는 '순천시' 이(가) 없습니다" in issue.message and "'전남'" in issue.message
+
+
+def test_sigungu_suggestion_follows_row_style() -> None:
+    [issue] = _a001(["경상북도 상주시 무양동"] * 20 + ["경상북도 순천시 역전길 1"])
+    assert "'전라남도'" in issue.message
+
+
+def test_ambiguous_sigungu_lists_candidates() -> None:
+    [issue] = _a001(ROWS * 3 + ["경북 중구 중앙로 1"])
+    assert "경북에는 '중구'" in issue.message and "서울" in issue.message and "부산" in issue.message
+
+
+def test_old_and_unknown_sigungu_are_not_flagged() -> None:
+    # 옛 이름(경북 군위군 → 대구, 경남 마산시 → 창원시)과 사전에 없는 둘째 단어(도로명, 읍)는 판단하지 않음
+    old = [
+        "경북 군위군 군위읍", "대구 군위군 군위읍", "경남 마산시 합포구", "인천 중구 제물량로", "세종 조치원읍 대첩로",
+    ]
+    assert _a001(ROWS * 3 + old) == []
+
+
+def test_old_and_new_sido_name_mixed() -> None:
+    rows = ["강원특별자치도 춘천시 중앙로 1"] * 10 + ["강원도 강릉시 경강로 2"] * 3
+    issues = _a001(rows)
+    assert len(issues) == 3 and {i.row_index for i in issues} == {10, 11, 12}
+    assert "'강원특별자치도' 로 통일" in issues[0].message
+    assert _a001(["강원도 강릉시 경강로 2"] * 5) == []  # 옛 이름만 쓰면 (예전 자료) 표시 안 함
+
+
+def test_style_fix_prefers_current_full_name() -> None:
+    rows = ["강원특별자치도 춘천시"] * 5 + ["강원도 강릉시"] * 6 + ["경기도 수원시"] * 10 + ["강원 원주시"]
+    issues = _a001(rows)
+    [style] = [i for i in issues if "표기 혼용" in i.message]
+    assert "'강원특별자치도' 로 통일" in style.message
+
+
+def test_station_name_ending_in_gu_is_not_missing_sido() -> None:
+    # 실제 사례: 차세대예약발매_자동발매기설정내역 '도착예발역명'
+    # (서울·대전·부산 등 역 이름이 시도명과 같아 주소 컬럼으로 판정됨)
+    assert _a001(ROWS * 3 + ["동대구", "서대구"]) == []
+
+
+def test_sido_glued_to_sigungu() -> None:
+    # 실제 사례: 임대 관리 현황 '경북영천시 완산동 891-3'
+    [issue] = _a001(ROWS * 3 + ["경북영천시 완산동 891-3"])
+    assert "띄어쓰기" in issue.message and "'경북 영천시'" in issue.message
+
+
+def test_missing_sido_suggests_owner() -> None:
+    issues = _a001(ROWS * 3 + ["보성군 보성읍 역전길", "중구 세종대로 110"])
+    messages = [i.message for i in issues]
+    assert any("'전남 보성군' 처럼" in m for m in messages)
+    assert any("'중구' 으로 시작합니다. 다른 주소처럼" in m for m in messages)
+
+
+def _pairs(rows: list[tuple[str, str]]):
+    data = ("우편번호,시도,시군구,읍면동\n" + "\n".join(f"{i},{s},{g},가동" for i, (s, g) in enumerate(rows))).encode()
+    return [i for i in validate(read_csv(data), Settings()).issues if i.rule_code == "A001"]
+
+
+PAIRS = [("강원", "양양군"), ("경기", "수원시 장안구"), ("인천", "남동구"), ("대구", "군위군"), ("경북", "군위군"),
+         ("서울", "중구"), ("세종", "세종시"), ("전남", "순천시")]
+
+
+def test_separate_sido_and_sigungu_columns_match() -> None:
+    assert _pairs(PAIRS * 3) == []
+
+
+def test_separate_columns_mismatch_is_error_on_sigungu_cell() -> None:
+    [issue] = _pairs(PAIRS * 3 + [("경북", "순천시")])
+    assert issue.severity == "error" and issue.column_name == "시군구" and issue.row_index == len(PAIRS) * 3
+    assert "'시도' 은(는) '경북' 인데 '순천시' 은(는) 전남에 있습니다" in issue.message

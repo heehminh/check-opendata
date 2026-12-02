@@ -43,7 +43,7 @@ class MissingValueRule(Rule):
         )
         + " 이상 채워진 컬럼."
     )
-    severity = Severity.WARNING
+    severity = Severity.INFO  # 원래 비워 두는 칸일 수도 있어 참고로만 표시
     category = "value"
 
     def check(self, ctx: ValidationContext) -> Iterator[IssueRecord]:

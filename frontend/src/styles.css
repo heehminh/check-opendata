@@ -81,6 +81,8 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
   height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); font: inherit; color: var(--text);
 }
+/* .input 의 고정 높이·좌우 여백은 한 줄 입력용. 여러 줄 입력은 rows 로 높이를 정하고 위아래 여백을 둔다 */
+textarea.input { height: auto; padding: 8px 10px; line-height: 1.5; }
 .input:focus, .btn:focus-visible { outline: 2px solid var(--primary-weak); border-color: var(--primary); }
 input[type="search"].input { width: 240px; }
 .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }

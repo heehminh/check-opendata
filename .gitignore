@@ -229,3 +229,6 @@ backend/data/
 *.tsbuildinfo
 # Python 템플릿의 lib/ 규칙에서 프론트 소스 제외
 !frontend/src/lib/
+# 사내 루트 인증서 (certs/README.md 참고)
+certs/*
+!certs/README.md

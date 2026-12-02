@@ -26,5 +26,5 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** 데이터 행 index(0부터) → 엑셀 행 번호 (헤더가 1행) */
-export const excelRow = (rowIndex: number) => rowIndex + 2;
+/** 데이터 행 index(0부터) → 화면에 보이는 행 번호 (첫 데이터 행이 1행. 엑셀로 받은 파일에서는 헤더가 1행이라 하나 더 큼) */
+export const displayRow = (rowIndex: number) => rowIndex + 1;

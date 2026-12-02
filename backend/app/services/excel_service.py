@@ -93,13 +93,15 @@ def export_xlsx(table: Table, issues: Iterable[Issue], dismissed: set[str] | Non
 
 
 def _write_issue_sheet(ws: Worksheet, issues: list[Issue], dismissed: set[str]) -> None:
-    ws.append(["상태", "심각도", "규칙", "엑셀 행", "컬럼", "값", "내용"])
+    # '행'은 대시보드 화면과 같은 번호(첫 데이터 행이 1행), '엑셀 행'은 이 파일에서의 행 번호(헤더가 1행)
+    ws.append(["상태", "심각도", "규칙", "행", "엑셀 행", "컬럼", "값", "내용"])
     ordered = sorted(issues, key=lambda i: (i.fingerprint in dismissed, _SEVERITY_ORDER[Severity(i.severity)],
                                             i.row_index or -1))
     for i in ordered:
+        row = i.row_index + 1 if i.row_index is not None else ""
         excel_row = i.row_index + 2 if i.row_index is not None else ""
         status = "검토해제" if i.fingerprint in dismissed else "확인필요"
-        ws.append([status, _SEVERITY_LABEL[Severity(i.severity)], i.rule_code, excel_row, i.column_name or "",
+        ws.append([status, _SEVERITY_LABEL[Severity(i.severity)], i.rule_code, row, excel_row, i.column_name or "",
                    i.value or "", i.message])
 
 
@@ -112,6 +114,8 @@ def _write_guide_sheet(ws: Worksheet) -> None:
         "3. '데이터' 시트에서 값을 고친 뒤 저장하고, 대시보드의 '엑셀 업로드'로 올리면 수정본으로 재검증됩니다.",
         "4. 행/열을 추가·삭제해도 됩니다. 단 첫 행은 헤더(컬럼명)로 사용됩니다.",
         "5. '이슈목록', '안내' 시트는 업로드 시 무시됩니다.",
+        "6. 행 번호: 대시보드 화면과 이슈 내용의 'N행'은 첫 데이터 행을 1행으로 셉니다. "
+        "이 파일에서는 헤더가 1행이라 엑셀 행 번호는 하나 더 큽니다('이슈목록' 시트의 '엑셀 행' 참고).",
     ]
     for line in lines:
         ws.append([line])

@@ -1,10 +1,10 @@
 import type { Note } from "@/api/types";
-import { excelRow } from "@/lib/format";
+import { displayRow } from "@/lib/format";
 
 /** 메모를 남긴 위치를 사람이 읽는 문구로. 예: "#12 · 5행 · 역명" */
 export function noteLocation(n: Pick<Note, "version_id" | "row_index" | "column_index" | "column_name">): string {
   if (n.row_index === null) return "파일 전체";
-  const parts = [`${excelRow(n.row_index)}행`];
+  const parts = [`${displayRow(n.row_index)}행`];
   if (n.column_index !== null) parts.push(n.column_name || `${n.column_index + 1}번째 열`);
   return parts.join(" · ");
 }

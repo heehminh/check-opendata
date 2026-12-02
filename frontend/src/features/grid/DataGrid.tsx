@@ -18,7 +18,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 
 import type { ColumnProfile, TableData } from "@/api/types";
 import { cellKey, describe, type IssueIndex, worstSeverity } from "@/features/issues/issueIndex";
-import { excelRow } from "@/lib/format";
+import { displayRow } from "@/lib/format";
 import { COLUMN_TYPE_LABEL } from "@/lib/labels";
 
 type RowData = { __i: number } & Record<string, string | number>;
@@ -109,7 +109,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
     const rowNumber: ColDef<RowData> = {
       headerName: "행",
       colId: "__row",
-      valueGetter: (p) => (p.data ? excelRow(p.data.__i) : ""),
+      valueGetter: (p) => (p.data ? displayRow(p.data.__i) : ""),
       pinned: "left",
       width: 84,
       editable: false,

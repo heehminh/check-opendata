@@ -161,7 +161,7 @@ def test_duplicates_ignore_row_sequence_column() -> None:
     dups = [i for i in result.issues if i.rule_code == "D001"]
     assert [i.row_index for i in dups] == [1, 3]
     assert "'순번' 제외" in dups[0].message
-    assert "2행과" in dups[0].message
+    assert "1행과" in dups[0].message  # 첫 데이터 행이 1행
 
 
 def test_non_sequential_number_column_is_compared() -> None:

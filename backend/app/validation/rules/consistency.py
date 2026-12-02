@@ -36,8 +36,8 @@ class DuplicateRowRule(Rule):
             if not any(key):
                 continue  # 빈 행은 S003 에서 처리
             if key in first_seen:
-                # 엑셀 행 번호 = 데이터 행 index + 2 (헤더가 1행)
-                yield self.issue(f"{first_seen[key] + 2}행과 값이 같은 중복 행입니다{suffix}.", row=r)
+                # 화면의 행 번호 = 데이터 행 index + 1 (헤더 다음 첫 데이터 행이 1행)
+                yield self.issue(f"{first_seen[key] + 1}행과 값이 같은 중복 행입니다{suffix}.", row=r)
             else:
                 first_seen[key] = r
 

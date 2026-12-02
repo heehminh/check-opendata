@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { useDismiss, useRules } from "@/api/hooks";
 import type { Issue, IssuesResponse, Severity } from "@/api/types";
-import { excelRow } from "@/lib/format";
+import { displayRow } from "@/lib/format";
 import { SEVERITY_LABEL, SEVERITY_RANK } from "@/lib/labels";
 
 const PAGE = 300;
@@ -224,8 +224,8 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
 }
 
 function location(i: Issue): string {
-  if (i.row_index !== null && i.column_name) return `${excelRow(i.row_index)}행 · ${i.column_name}`;
-  if (i.row_index !== null) return `${excelRow(i.row_index)}행`;
+  if (i.row_index !== null && i.column_name) return `${displayRow(i.row_index)}행 · ${i.column_name}`;
+  if (i.row_index !== null) return `${displayRow(i.row_index)}행`;
   if (i.column_name) return `컬럼 · ${i.column_name}`;
   return "파일 전체";
 }

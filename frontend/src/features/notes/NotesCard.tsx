@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useDatasetNotes, useNoteMutations } from "@/api/hooks";
 import type { Note, NoteLocation } from "@/api/types";
-import { excelRow } from "@/lib/format";
+import { displayRow } from "@/lib/format";
 
 import { noteLocation } from "./location";
 import { type LocationChoices, NoteBody } from "./NoteItem";
@@ -56,7 +56,7 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
           {target ? (
             <>
               <strong>
-                {excelRow(target.row)}행{target.col !== null && ` · ${target.columnName ?? `${target.col + 1}번째 열`}`}
+                {displayRow(target.row)}행{target.col !== null && ` · ${target.columnName ?? `${target.col + 1}번째 열`}`}
               </strong>
               {target.value !== null && <code className="note-value">{target.value || "(빈 값)"}</code>}
               <button className="btn ghost small" onClick={onClearTarget}>

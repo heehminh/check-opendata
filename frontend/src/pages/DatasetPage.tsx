@@ -21,7 +21,7 @@ import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
 import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
 import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
 import { type NoteTarget, NotesCard } from "@/features/notes/NotesCard";
-import { excelRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { displayRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { rememberViewed } from "@/lib/navMemory";
 
 export function DatasetPage() {
@@ -276,7 +276,7 @@ function VersionWorkspace({
       );
       if (!hasIssues) return;
       const colName = col === null ? null : (table?.header[col] ?? `${col + 1}번째 열`);
-      setCellFocus({ row, col, label: colName ? `${excelRow(row)}행 · ${colName}` : `${excelRow(row)}행` });
+      setCellFocus({ row, col, label: colName ? `${displayRow(row)}행 · ${colName}` : `${displayRow(row)}행` });
     },
     [issuesData, table],
   );
@@ -585,7 +585,7 @@ function RangeBar({
         >
           {ranges.map((r) => (
             <option key={r.start} value={r.start}>
-              {formatNumber(excelRow(r.start))} ~ {formatNumber(excelRow(r.end - 1))}행 · 의심 {formatNumber(r.issues)}행
+              {formatNumber(displayRow(r.start))} ~ {formatNumber(displayRow(r.end - 1))}행 · 의심 {formatNumber(r.issues)}행
             </option>
           ))}
         </select>

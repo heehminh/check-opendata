@@ -49,10 +49,10 @@ export function NotesPage() {
               {data?.map((n) => (
                 <tr key={n.id}>
                   <td className="wrap">
-                    <Link to={`/datasets/${n.dataset_id}`}>{n.dataset_title}</Link>
+                    <Link to={`/datasets/${n.dataset_id}`} target="_blank" rel="noopener">{n.dataset_title}</Link>
                   </td>
                   <td>
-                    <Link to={noteHref(n)} title="이 위치로 이동">
+                    <Link to={noteHref(n)} target="_blank" rel="noopener" title="새 탭에서 이 위치 열기">
                       {noteLocation(n)}
                     </Link>
                     {n.version_id !== null && <span className="muted small"> · 버전 #{n.version_id}</span>}

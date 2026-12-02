@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { DatasetQuery, EditRequest, JobKind } from "./types";
+import type { DatasetQuery, EditRequest, JobKind, NoteCreate } from "./types";
 
 export const keys = {
   summary: ["summary"] as const,
@@ -12,6 +12,8 @@ export const keys = {
   diff: (vid: number) => ["diff", vid] as const,
   rules: ["rules"] as const,
   jobs: ["jobs"] as const,
+  notes: (q?: string) => ["notes", "all", q ?? ""] as const,
+  datasetNotes: (id: number) => ["notes", "dataset", id] as const,
 };
 
 export const useSummary = () => useQuery({ queryKey: keys.summary, queryFn: api.summary });
@@ -122,4 +124,23 @@ export function useUpload(datasetId: number) {
     mutationFn: ({ vid, file }: { vid: number; file: File }) => api.upload(vid, file),
     onSuccess: invalidate,
   });
+}
+
+// ---- 메모 ----
+
+export const useNotes = (q?: string) =>
+  useQuery({ queryKey: keys.notes(q), queryFn: () => api.notes(q), placeholderData: (prev) => prev });
+
+export const useDatasetNotes = (datasetId: number) =>
+  useQuery({ queryKey: keys.datasetNotes(datasetId), queryFn: () => api.datasetNotes(datasetId) });
+
+/** 메모 작성·수정·삭제. 성공하면 메모 목록(전체·데이터셋별)을 모두 새로 읽는다 */
+export function useNoteMutations(datasetId?: number) {
+  const qc = useQueryClient();
+  const onSuccess = () => qc.invalidateQueries({ queryKey: ["notes"] });
+  return {
+    create: useMutation({ mutationFn: (body: NoteCreate) => api.createNote(datasetId!, body), onSuccess }),
+    update: useMutation({ mutationFn: ({ id, body }: { id: number; body: string }) => api.updateNote(id, body), onSuccess }),
+    remove: useMutation({ mutationFn: (id: number) => api.deleteNote(id), onSuccess }),
+  };
 }

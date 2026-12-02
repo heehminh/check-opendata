@@ -1,7 +1,7 @@
 from datetime import date, datetime
-from typing import Any, Generic, TypeVar
+from typing import Annotated, Any, Generic, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class ORMModel(BaseModel):
@@ -56,6 +56,37 @@ class DatasetListItem(ORMModel):
 
 class ManualCheckRequest(BaseModel):
     checked: bool
+
+
+# 공백만 있는 메모는 받지 않는다 (앞뒤 공백 제거 후 1자 이상)
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class NoteCreate(BaseModel):
+    body: NoteText
+    version_id: int | None = None
+    row_index: int | None = Field(None, ge=0)
+    column_index: int | None = Field(None, ge=0)
+    column_name: str | None = None
+    cell_value: str | None = None
+
+
+class NoteUpdate(BaseModel):
+    body: NoteText
+
+
+class NoteOut(ORMModel):
+    id: int
+    dataset_id: int
+    dataset_title: str
+    version_id: int | None
+    row_index: int | None
+    column_index: int | None
+    column_name: str | None
+    cell_value: str | None
+    body: str
+    created_at: datetime
+    updated_at: datetime
 
 
 class DatasetDetail(DatasetListItem):

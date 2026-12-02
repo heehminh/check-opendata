@@ -2,6 +2,7 @@ import { Link, Route, Routes } from "react-router-dom";
 
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DatasetPage } from "@/pages/DatasetPage";
+import { NotesPage } from "@/pages/NotesPage";
 import { RulesPage } from "@/pages/RulesPage";
 
 export function App() {
@@ -15,6 +16,7 @@ export function App() {
         </Link>
         <nav>
           <Link to="/">대시보드</Link>
+          <Link to="/notes">메모</Link>
           <Link to="/rules">검증 규칙</Link>
         </nav>
       </header>
@@ -22,6 +24,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/datasets/:id" element={<DatasetPage />} />
+          <Route path="/notes" element={<NotesPage />} />
           <Route path="/rules" element={<RulesPage />} />
         </Routes>
       </main>

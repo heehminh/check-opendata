@@ -198,6 +198,30 @@ class IssueDismissal(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Note(TimestampMixin, Base):
+    """담당자 메모. 파일 전체, 또는 특정 버전의 행/셀에 남긴다.
+
+    위치(행·열·값)는 남긴 시점 그대로 보관한다. 이후 새 버전이 생겨도 '어디서 남겼는지'를 보여주기 위함.
+    """
+
+    __tablename__ = "notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("dataset_versions.id", ondelete="SET NULL"))
+    row_index: Mapped[int | None] = mapped_column(Integer)  # 0부터, 헤더 제외. None이면 파일 단위
+    column_index: Mapped[int | None] = mapped_column(Integer)  # None이면 행/파일 단위
+    column_name: Mapped[str | None] = mapped_column(Text)
+    cell_value: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+
+    dataset: Mapped[Dataset] = relationship()
+
+    @property
+    def dataset_title(self) -> str:
+        return self.dataset.title
+
+
 class Job(Base):
     __tablename__ = "jobs"
 

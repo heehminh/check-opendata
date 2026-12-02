@@ -7,6 +7,8 @@ import type {
   IssuesResponse,
   Job,
   JobKind,
+  Note,
+  NoteCreate,
   Page,
   Rule,
   RunDetail,
@@ -36,6 +38,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(res.status, message);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -88,4 +91,10 @@ export const api = {
   rules: () => request<Rule[]>("/rules"),
   jobs: (limit = 10) => request<Job[]>(`/jobs?limit=${limit}`),
   startJob: (kind: JobKind) => request<Job>("/jobs", json("POST", { kind })),
+
+  notes: (q?: string) => request<Note[]>(`/notes${toQuery({ q })}`),
+  datasetNotes: (datasetId: number) => request<Note[]>(`/datasets/${datasetId}/notes`),
+  createNote: (datasetId: number, body: NoteCreate) => request<Note>(`/datasets/${datasetId}/notes`, json("POST", body)),
+  updateNote: (id: number, body: string) => request<Note>(`/notes/${id}`, json("PATCH", { body })),
+  deleteNote: (id: number) => request<void>(`/notes/${id}`, { method: "DELETE" }),
 };

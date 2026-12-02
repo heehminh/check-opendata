@@ -6,6 +6,7 @@ import type {
   CellClickedEvent,
   CellValueChangedEvent,
   ColDef,
+  FirstDataRenderedEvent,
   GridApi,
   GridReadyEvent,
   ICellRendererParams,
@@ -38,6 +39,11 @@ interface Props {
   onEdit: (row: number, col: number, value: string) => void;
   /** 셀 클릭 시 (데이터 행 index, 열 index — 행 번호 열이면 null) */
   onCellSelect?: (row: number, col: number | null) => void;
+  /** 메모가 있는 셀 (cellKey) 과 행 (행 전체 메모) */
+  notedCells?: Set<string>;
+  notedRows?: Set<number>;
+  /** 처음 그릴 때 스크롤해 둘 위치 (메모 화면에서 이동해 온 경우) */
+  initialFocus?: { row: number; col: number | null } | null;
 }
 
 const colId = (c: number) => `c${c}`;
@@ -60,7 +66,20 @@ function BadgeCell({ value, data, countIssues }: BadgeCellProps) {
 }
 
 export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
-  { table, index, editable, onlyIssues, pendingEdits, deletedRows, changedCells, onEdit, onCellSelect },
+  {
+    table,
+    index,
+    editable,
+    onlyIssues,
+    pendingEdits,
+    deletedRows,
+    changedCells,
+    onEdit,
+    onCellSelect,
+    notedCells,
+    notedRows,
+    initialFocus,
+  },
   ref,
 ) {
   const apiRef = useRef<GridApi<RowData> | null>(null);
@@ -82,8 +101,8 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
   );
 
   // 셀 스타일/툴팁 계산에 필요한 최신 상태는 ref 로 전달 (columnDefs 를 매번 다시 만들지 않기 위함)
-  const state = useRef({ index, pendingEdits, deletedRows, changedCells });
-  state.current = { index, pendingEdits, deletedRows, changedCells };
+  const state = useRef({ index, pendingEdits, deletedRows, changedCells, notedCells, notedRows });
+  state.current = { index, pendingEdits, deletedRows, changedCells, notedCells, notedRows };
 
   const columnDefs = useMemo<ColDef<RowData>[]>(() => {
     const profiles = new Map<number, ColumnProfile>(table.columns.map((p) => [p.index, p]));
@@ -104,6 +123,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
         const sev = worstSeverity(state.current.index.byRow.get(i));
         if (sev) classes.push(`cell-${sev}`);
         if (state.current.deletedRows.has(i)) classes.push("row-deleted-num");
+        if (state.current.notedRows?.has(i)) classes.push("cell-noted");
         return classes.join(" ");
       },
       cellRenderer: BadgeCell,
@@ -163,6 +183,7 @@ ${spec.description}` : ""}` : "",
       else if (s.changedCells?.has(key)) classes.push("cell-changed");
       if (s.deletedRows.has(i)) classes.push("row-deleted");
       if (c >= table.header.length) classes.push("cell-extra");
+      if (s.notedCells?.has(key)) classes.push("cell-noted");
       return classes.join(" ");
     }
   }, [table, width, editable, index]);
@@ -170,7 +191,7 @@ ${spec.description}` : ""}` : "",
   // 상태 변경 시 셀 클래스 다시 계산
   useEffect(() => {
     apiRef.current?.refreshCells({ force: true });
-  }, [index, pendingEdits, deletedRows, changedCells]);
+  }, [index, pendingEdits, deletedRows, changedCells, notedCells, notedRows]);
 
   useEffect(() => {
     apiRef.current?.onFilterChanged();
@@ -179,7 +200,7 @@ ${spec.description}` : ""}` : "",
   const onlyIssuesRef = useRef(onlyIssues);
   onlyIssuesRef.current = onlyIssues;
 
-  useImperativeHandle(ref, () => ({
+  const handle: DataGridHandle = {
     focusCell(row, col) {
       const api = apiRef.current;
       if (!api || row === null) {
@@ -197,7 +218,14 @@ ${spec.description}` : ""}` : "",
     selectedRows() {
       return apiRef.current?.getSelectedRows().map((r) => r.__i) ?? [];
     },
-  }));
+  };
+  useImperativeHandle(ref, () => handle);
+
+  const initialFocusRef = useRef(initialFocus);
+  const onFirstDataRendered = useCallback((_: FirstDataRenderedEvent<RowData>) => {
+    const f = initialFocusRef.current;
+    if (f) handle.focusCell(f.row, f.col);
+  }, []);
 
   const onGridReady = useCallback((e: GridReadyEvent<RowData>) => {
     apiRef.current = e.api;
@@ -231,6 +259,7 @@ ${spec.description}` : ""}` : "",
         onGridReady={onGridReady}
         onCellValueChanged={onCellValueChanged}
         onCellClicked={onCellClicked}
+        onFirstDataRendered={onFirstDataRendered}
         isExternalFilterPresent={() => onlyIssuesRef.current}
         doesExternalFilterPass={(node: IRowNode<RowData>) =>
           !!node.data && state.current.index.rowsWithIssues.has(node.data.__i)

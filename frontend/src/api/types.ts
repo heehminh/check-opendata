@@ -202,3 +202,30 @@ export interface DatasetQuery {
   page?: number;
   size?: number;
 }
+
+export interface Note {
+  id: number;
+  dataset_id: number;
+  dataset_title: string;
+  /** 메모를 남긴 파일 버전 (버전이 지워졌거나 파일 전체 메모면 null) */
+  version_id: number | null;
+  /** 0부터, 헤더 제외. null 이면 파일 전체 메모 */
+  row_index: number | null;
+  /** null 이면 행 전체 메모 */
+  column_index: number | null;
+  column_name: string | null;
+  /** 메모를 남길 때의 셀 값 */
+  cell_value: string | null;
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NoteCreate {
+  body: string;
+  version_id?: number | null;
+  row_index?: number | null;
+  column_index?: number | null;
+  column_name?: string | null;
+  cell_value?: string | null;
+}

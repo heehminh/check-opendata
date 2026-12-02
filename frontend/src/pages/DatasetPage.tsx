@@ -1,13 +1,24 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { useDataset, useDiff, useIssues, useReviewDataset, useRevalidate, useSaveEdits, useTable, useUpload } from "@/api/hooks";
+import {
+  useDataset,
+  useDatasetNotes,
+  useDiff,
+  useIssues,
+  useReviewDataset,
+  useRevalidate,
+  useSaveEdits,
+  useTable,
+  useUpload,
+} from "@/api/hooks";
 import { api } from "@/api/client";
-import type { DatasetDetail, Issue, PortalColumnDef, Version } from "@/api/types";
+import type { DatasetDetail, Issue, Note, PortalColumnDef, Version } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
 import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
 import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
+import { type NoteTarget, NotesCard } from "@/features/notes/NotesCard";
 import { excelRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
 
 export function DatasetPage() {
@@ -174,6 +185,16 @@ function VersionWorkspace({
   const [note, setNote] = useState("");
   const [gridKey, setGridKey] = useState(0);
   const [cellFocus, setCellFocus] = useState<CellFocus | null>(null);
+  const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
+  const [params, setParams] = useSearchParams();
+  // 메모 화면 등에서 ?row=&col= 로 이동해 온 경우 처음 그릴 때 그 셀로 스크롤
+  const [initialFocus] = useState(() => {
+    const row = params.get("row");
+    if (row === null) return null;
+    const col = params.get("col");
+    return { row: Number(row), col: col === null ? null : Number(col) };
+  });
+  const { data: notes } = useDatasetNotes(dataset.id);
   const [csvEncoding, setCsvEncoding] = useState<"original" | "utf-8" | "cp949">("original");
   const gridRef = useRef<DataGridHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -188,9 +209,39 @@ function VersionWorkspace({
     [diff, showDiff],
   );
 
-  /** 의심 항목(검토해제 포함)이 있는 셀을 클릭하면 이슈 패널을 그 셀의 사유 목록으로 전환 */
+  // 이 버전에 남긴 메모 위치 (그리드에 표시)
+  const { notedCells, notedRows } = useMemo(() => {
+    const cells = new Set<string>();
+    const rows = new Set<number>();
+    for (const n of notes ?? []) {
+      if (n.version_id !== version.id || n.row_index === null) continue;
+      if (n.column_index === null) rows.add(n.row_index);
+      else cells.add(cellKey(n.row_index, n.column_index));
+    }
+    return { notedCells: cells, notedRows: rows };
+  }, [notes, version.id]);
+
+  const goToNote = (n: Note) => {
+    if (n.version_id === null) return; // 버전이 지워졌거나 파일 전체 메모
+    if (n.version_id !== version.id) {
+      const next: Record<string, string> = { v: String(n.version_id) };
+      if (n.row_index !== null) next.row = String(n.row_index);
+      if (n.column_index !== null) next.col = String(n.column_index);
+      setParams(next, { replace: true });
+      return;
+    }
+    if (n.row_index !== null) gridRef.current?.focusCell(n.row_index, n.column_index);
+  };
+
+  /** 셀 클릭: 메모 위치로 잡고, 의심 항목(검토해제 포함)이 있으면 이슈 패널을 그 셀의 사유 목록으로 전환 */
   const selectCell = useCallback(
     (row: number, col: number | null) => {
+      setNoteTarget({
+        row,
+        col,
+        columnName: col === null ? null : (table?.header[col] ?? null),
+        value: col === null ? null : (table?.rows[row - (table?.offset ?? 0)]?.[col] ?? ""),
+      });
       const hasIssues = issuesData?.issues.some(
         (i) => i.row_index === row && (i.column_index === null || col === null || i.column_index === col),
       );
@@ -374,7 +425,7 @@ function VersionWorkspace({
           )}
           <span className="legend">
             <i className="sw sw-error" />오류 <i className="sw sw-warning" />경고 <i className="sw sw-info" />참고
-            <i className="sw sw-edited" />수정 중 <i className="sw sw-changed" />변경됨
+            <i className="sw sw-edited" />수정 중 <i className="sw sw-changed" />변경됨 <i className="sw sw-noted" />메모
           </span>
         </div>
       </section>
@@ -411,6 +462,9 @@ function VersionWorkspace({
                 changedCells={changedCells}
                 onEdit={onEdit}
                 onCellSelect={selectCell}
+                notedCells={notedCells}
+                notedRows={notedRows}
+                initialFocus={initialFocus}
               />
             </>
           )}
@@ -423,6 +477,14 @@ function VersionWorkspace({
           onClearFocus={() => setCellFocus(null)}
         />
       </section>
+
+      <NotesCard
+        datasetId={dataset.id}
+        versionId={version.id}
+        target={noteTarget}
+        onClearTarget={() => setNoteTarget(null)}
+        onGo={goToNote}
+      />
     </>
   );
 }

@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # 스케줄러
     scheduler_enabled: bool = True
     schedule_cron: str = "0 3 * * *"  # 매일 03:00 (Asia/Seoul)
+    misfire_grace_seconds: int = 12 * 3600  # 절전 등으로 예정 시각을 놓쳐도 이 시간 안에 깨어나면 실행
+    catch_up_delay_seconds: int = 60  # 서버 시작 후 놓친 실행을 따라잡기 전 대기 (부팅 직후 네트워크 대기)
 
     # 검증 임계값
     type_inference_ratio: float = 0.95  # 비어있지 않은 값의 이 비율 이상이 같은 타입이면 컬럼 타입으로 확정

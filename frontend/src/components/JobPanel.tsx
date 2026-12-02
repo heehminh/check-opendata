@@ -6,6 +6,8 @@ import type { Job, JobKind } from "@/api/types";
 import { formatDateTime } from "@/lib/format";
 import { JOB_KIND_LABEL, JOB_STATUS_LABEL } from "@/lib/labels";
 
+const TRIGGER_LABEL: Record<string, string> = { schedule: "자동", catchup: "놓친 실행 따라잡기", manual: "수동" };
+
 const KINDS: { kind: JobKind; hint: string }[] = [
   { kind: "full", hint: "목록을 다시 받고, 미검토·재검토필요 데이터를 검토합니다" },
   { kind: "sync", hint: "목록만 받아 새 데이터와 수정일 변경을 감지합니다" },
@@ -67,7 +69,7 @@ function JobStatusView({ job }: { job: Job }) {
       <div className="job-line">
         <span className={`badge job-${job.status}`}>{JOB_STATUS_LABEL[job.status]}</span>
         <span>
-          #{job.id} {JOB_KIND_LABEL[job.kind]} · {job.triggered_by === "schedule" ? "자동" : "수동"}
+          #{job.id} {JOB_KIND_LABEL[job.kind]} · {TRIGGER_LABEL[job.triggered_by] ?? job.triggered_by}
         </span>
         <span className="muted small">{formatDateTime(job.started_at ?? job.created_at)}</span>
       </div>

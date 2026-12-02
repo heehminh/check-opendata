@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:17-alpine
+    restart: unless-stopped  # Docker 가 다시 뜨면(재부팅 등) 자동으로 다시 실행
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-opendata}
       POSTGRES_USER: ${POSTGRES_USER:-opendata}
@@ -17,6 +18,7 @@ services:
 
   backend:
     build: ./backend
+    restart: unless-stopped  # Docker 가 다시 뜨면(재부팅 등) 자동으로 다시 실행
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-opendata}:${POSTGRES_PASSWORD:-opendata}@db:5432/${POSTGRES_DB:-opendata}
       STORAGE_DIR: /data/files
@@ -35,6 +37,7 @@ services:
 
   frontend:
     build: ./frontend
+    restart: unless-stopped  # Docker 가 다시 뜨면(재부팅 등) 자동으로 다시 실행
     ports:
       - "${FRONTEND_PORT:-8080}:80"
     depends_on:

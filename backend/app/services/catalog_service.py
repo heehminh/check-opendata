@@ -6,6 +6,7 @@
 
 import logging
 from dataclasses import asdict, dataclass
+from pathlib import PurePath
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,6 +32,12 @@ class SyncStats:
 
 def is_target(ext: str | None) -> bool:
     return (ext or "").lower() in get_settings().target_extensions
+
+
+def _actual_ext(ds: Dataset) -> str | None:
+    """내려받아 확인한 실제 파일 형식 (최신 포털 원본 기준). 아직 받은 적 없으면 None."""
+    version = ds.current_version
+    return PurePath(version.file_name).suffix.lstrip(".").lower() if version else None
 
 
 def sync_catalog(db: Session, source: DataSource) -> SyncStats:
@@ -87,12 +94,12 @@ def _apply_listing(ds: Dataset, listing: DatasetListing) -> bool:
     meta.pop("delisted", None)
     if meta != ds.portal_meta:
         ds.portal_meta = meta
-    # 확장자가 바뀌어 검토 대상 여부가 달라진 경우
-    if ds.review_status == ReviewStatus.UNSUPPORTED and is_target(listing.ext):
+    # 확장자가 바뀌어 검토 대상 여부가 달라진 경우.
+    # 목록 표기는 검토 대상이 아니어도 실제로 받아 본 파일이 검토 대상 형식이면 계속 검토한다 (분류 오류)
+    target = is_target(listing.ext) or (ds.id is not None and is_target(_actual_ext(ds)))
+    if ds.review_status == ReviewStatus.UNSUPPORTED and target:
         ds.review_status = ReviewStatus.PENDING
-    elif ds.review_status is not None and ds.review_status != ReviewStatus.UNSUPPORTED and not is_target(
-        listing.ext
-    ):
+    elif ds.review_status is not None and ds.review_status != ReviewStatus.UNSUPPORTED and not target:
         ds.review_status = ReviewStatus.UNSUPPORTED
     return changed
 

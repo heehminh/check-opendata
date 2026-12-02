@@ -45,14 +45,9 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
   };
 
   return (
-    <section className="card notes-card">
-      <div className="card-head">
-        <h2>
-          메모 <span className="muted small">{notes ? `${notes.length}건` : ""}</span>
-        </h2>
-        <span className="muted small">표에서 셀이나 행 번호를 클릭하면 그 위치에 메모를 남깁니다.</span>
-      </div>
+    <div className="notes-panel">
       <div className="note-form">
+        <span className="muted small">표에서 셀이나 행 번호를 클릭하면 그 위치에 메모를 남깁니다.</span>
         <div className="note-target">
           <span className="muted small">위치</span>
           {target ? (
@@ -71,7 +66,7 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
         </div>
         <textarea
           className="input"
-          rows={2}
+          rows={3}
           placeholder="이상하다고 생각한 점, 확인할 내용 등을 적어 두세요"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -87,6 +82,7 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
         </div>
         {create.error && <p className="error-text small">{create.error.message}</p>}
       </div>
+      {notes && notes.length === 0 && <p className="empty">아직 메모가 없습니다.</p>}
       {notes && notes.length > 0 && (
         <ul className="note-list">
           {notes.map((n) => (
@@ -102,6 +98,6 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }

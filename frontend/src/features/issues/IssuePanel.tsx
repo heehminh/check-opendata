@@ -102,7 +102,6 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
   return (
     <aside className="issue-panel">
       <div className="issue-head">
-        <h3>정합성 의심 항목</h3>
         {focus && focused && (
           <div className="focus-banner">
             <span>

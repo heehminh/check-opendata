@@ -228,11 +228,20 @@ input[type="search"].input { width: 240px; }
 }
 
 /* 이슈 패널 */
-.issue-panel {
+/* 오른쪽 패널: 의심 항목 | 메모 탭 */
+.side-panel {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: var(--shadow); display: flex; flex-direction: column;
+  box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden;
   height: calc(100vh - 214px); min-height: 496px; position: sticky; top: 72px;
 }
+.side-tabs { display: flex; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.side-tabs button {
+  flex: 1; padding: 11px 8px; border: 0; border-bottom: 2px solid transparent; background: none;
+  font: inherit; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.side-tabs button.on { color: var(--text); border-bottom-color: var(--primary); }
+.tab-count { margin-left: 4px; padding: 0 7px; border-radius: 999px; background: #ede9fe; color: #6d28d9; font-size: 12px; }
+.issue-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .issue-head { padding: 14px 14px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
 .sev-toggles { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip {
@@ -273,7 +282,7 @@ input[type="search"].input { width: 240px; }
 
 @media (max-width: 1100px) {
   .workspace { grid-template-columns: 1fr; }
-  .issue-panel { position: static; height: 480px; }
+  .side-panel { position: static; height: 560px; }
 }
 
 /* 포털 컬럼 정의 */
@@ -290,13 +299,13 @@ input[type="search"].input { width: 240px; }
 
 /* 메모 */
 .btn.small { height: 24px; padding: 0 8px; font-size: 12px; }
-.notes-card { margin-top: 16px; }
-.note-form { display: flex; flex-direction: column; gap: 8px; }
+.notes-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.note-form { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .note-form textarea, .note-edit textarea { width: 100%; resize: vertical; font: inherit; }
 .note-target { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .note-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .note-value { background: #f3f4f6; padding: 1px 6px; border-radius: 4px; white-space: pre-wrap; word-break: break-all; }
-.note-list { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.note-list { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; }
 .note-list li { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
 .note-loc {
   display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;

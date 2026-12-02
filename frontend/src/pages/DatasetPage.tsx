@@ -194,6 +194,8 @@ function VersionWorkspace({
     const col = params.get("col");
     return { row: Number(row), col: col === null ? null : Number(col) };
   });
+  // 오른쪽 패널 탭. 메모 화면에서 위치를 눌러 들어오면 메모 탭부터
+  const [sideTab, setSideTab] = useState<"issues" | "notes">(initialFocus ? "notes" : "issues");
   const { data: notes } = useDatasetNotes(dataset.id);
   const [csvEncoding, setCsvEncoding] = useState<"original" | "utf-8" | "cp949">("original");
   const gridRef = useRef<DataGridHandle>(null);
@@ -469,22 +471,44 @@ function VersionWorkspace({
             </>
           )}
         </div>
-        <IssuePanel
-          datasetId={dataset.id}
-          data={issuesData}
-          onSelect={(i: Issue) => gridRef.current?.focusCell(i.row_index, i.column_index)}
-          focus={cellFocus}
-          onClearFocus={() => setCellFocus(null)}
-        />
+        <div className="side-panel">
+          <div className="side-tabs" role="tablist">
+            <button
+              role="tab"
+              aria-selected={sideTab === "issues"}
+              className={sideTab === "issues" ? "on" : ""}
+              onClick={() => setSideTab("issues")}
+            >
+              정합성 의심 항목
+            </button>
+            <button
+              role="tab"
+              aria-selected={sideTab === "notes"}
+              className={sideTab === "notes" ? "on" : ""}
+              onClick={() => setSideTab("notes")}
+            >
+              메모 {notes && notes.length > 0 && <span className="tab-count">{notes.length}</span>}
+            </button>
+          </div>
+          {sideTab === "issues" ? (
+            <IssuePanel
+              datasetId={dataset.id}
+              data={issuesData}
+              onSelect={(i: Issue) => gridRef.current?.focusCell(i.row_index, i.column_index)}
+              focus={cellFocus}
+              onClearFocus={() => setCellFocus(null)}
+            />
+          ) : (
+            <NotesCard
+              datasetId={dataset.id}
+              versionId={version.id}
+              target={noteTarget}
+              onClearTarget={() => setNoteTarget(null)}
+              onGo={goToNote}
+            />
+          )}
+        </div>
       </section>
-
-      <NotesCard
-        datasetId={dataset.id}
-        versionId={version.id}
-        target={noteTarget}
-        onClearTarget={() => setNoteTarget(null)}
-        onGo={goToNote}
-      />
     </>
   );
 }

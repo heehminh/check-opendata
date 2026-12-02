@@ -424,3 +424,8 @@ input[type="search"].input { width: 240px; }
 .note-move > span:first-child { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .note-move-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .note-moved { background: var(--note-bg); color: var(--note-text); }
+
+/* 데이터 목록: 마지막으로 연 데이터 */
+.table tbody tr.row-recent { background: var(--primary-weak); }
+.table tbody tr.row-recent td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+.recent-badge { align-self: flex-start; background: var(--primary); color: var(--on-primary); }

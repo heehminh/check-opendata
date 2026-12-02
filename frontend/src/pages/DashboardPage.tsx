@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 
 import { useDatasets, useSummary } from "@/api/hooks";
 import type { DatasetQuery, ReviewStatus } from "@/api/types";
@@ -7,6 +7,7 @@ import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { JobPanel } from "@/components/JobPanel";
 import { ManualCheck } from "@/components/ManualCheck";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { lastViewed, useScrollMemory } from "@/lib/navMemory";
 import { STATUS_HINT, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
 
 const PAGE_SIZE = 50;
@@ -93,6 +94,9 @@ function DatasetTable({
 }) {
   const { data, isFetching, error } = useDatasets(query);
   const [search, setSearch] = useState(query.q ?? "");
+  // 데이터 화면에서 돌아오면: 마지막으로 연 데이터 행을 표시하고 스크롤 위치를 복원
+  const [recentId] = useState(lastViewed);
+  useScrollMemory(useLocation().search, !!data);
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const page = query.page ?? 1;
 
@@ -168,12 +172,18 @@ function DatasetTable({
           </thead>
           <tbody>
             {data?.items.map((d) => (
-              <tr key={d.id} className={d.manual_check_current ? "row-manual-checked" : undefined}>
+              <tr
+                key={d.id}
+                className={[d.manual_check_current ? "row-manual-checked" : "", d.id === recentId ? "row-recent" : ""]
+                  .filter(Boolean)
+                  .join(" ") || undefined}
+              >
                 <td className="manual-col">
                   <ManualCheck dataset={d} />
                 </td>
                 <td className="title-cell">
                   <Link to={`/datasets/${d.id}`}>{d.title}</Link>
+                  {d.id === recentId && <span className="badge recent-badge">최근 본 데이터</span>}
                   <span className="muted small">
                     {d.category} · {d.external_id}
                   </span>

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import {
@@ -21,10 +21,16 @@ import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
 import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
 import { type NoteTarget, NotesCard } from "@/features/notes/NotesCard";
 import { excelRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { rememberViewed } from "@/lib/navMemory";
 
 export function DatasetPage() {
   const id = Number(useParams().id);
   const { data: dataset, error } = useDataset(id);
+  // 목록에서 '최근 본 데이터'로 표시하기 위해 기억. 목록의 스크롤 위치를 이어받지 않도록 맨 위에서 시작
+  useEffect(() => {
+    rememberViewed(id);
+    window.scrollTo(0, 0);
+  }, [id]);
   if (error) return <div className="page"><p className="error-text">{error.message}</p></div>;
   if (!dataset) return <div className="page"><p className="muted">불러오는 중…</p></div>;
   return <DatasetView dataset={dataset} />;

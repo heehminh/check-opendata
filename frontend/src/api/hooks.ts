@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { DatasetQuery, EditRequest, JobKind, NoteCreate } from "./types";
+import type { DatasetQuery, EditRequest, JobKind, NoteCreate, NoteLocation } from "./types";
 
 export const keys = {
   summary: ["summary"] as const,
@@ -140,7 +140,11 @@ export function useNoteMutations(datasetId?: number) {
   const onSuccess = () => qc.invalidateQueries({ queryKey: ["notes"] });
   return {
     create: useMutation({ mutationFn: (body: NoteCreate) => api.createNote(datasetId!, body), onSuccess }),
-    update: useMutation({ mutationFn: ({ id, body }: { id: number; body: string }) => api.updateNote(id, body), onSuccess }),
+    update: useMutation({
+      mutationFn: ({ id, body, location }: { id: number; body: string; location?: NoteLocation }) =>
+        api.updateNote(id, body, location),
+      onSuccess,
+    }),
     remove: useMutation({ mutationFn: (id: number) => api.deleteNote(id), onSuccess }),
   };
 }

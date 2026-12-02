@@ -62,8 +62,9 @@ class ManualCheckRequest(BaseModel):
 NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-class NoteCreate(BaseModel):
-    body: NoteText
+class NoteLocation(BaseModel):
+    """메모 위치. row_index 가 없으면 파일 전체, column_index 가 없으면 행 전체."""
+
     version_id: int | None = None
     row_index: int | None = Field(None, ge=0)
     column_index: int | None = Field(None, ge=0)
@@ -71,8 +72,14 @@ class NoteCreate(BaseModel):
     cell_value: str | None = None
 
 
+class NoteCreate(NoteLocation):
+    body: NoteText
+
+
 class NoteUpdate(BaseModel):
     body: NoteText
+    # 주면 위치를 이 값으로 통째로 바꾼다 (파일 전체로 옮기려면 row_index 없이)
+    location: NoteLocation | None = None
 
 
 class NoteOut(ORMModel):

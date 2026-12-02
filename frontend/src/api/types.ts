@@ -221,11 +221,9 @@ export interface Note {
   updated_at: string;
 }
 
-export interface NoteCreate {
+/** 메모 위치. row_index 가 null 이면 파일 전체, column_index 가 null 이면 행 전체 */
+export type NoteLocation = Pick<Note, "version_id" | "row_index" | "column_index" | "column_name" | "cell_value">;
+
+export interface NoteCreate extends Partial<NoteLocation> {
   body: string;
-  version_id?: number | null;
-  row_index?: number | null;
-  column_index?: number | null;
-  column_name?: string | null;
-  cell_value?: string | null;
 }

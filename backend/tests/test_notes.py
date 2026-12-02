@@ -21,3 +21,11 @@ def test_blank_note_rejected(body: str) -> None:
 def test_negative_position_rejected() -> None:
     with pytest.raises(ValidationError):
         NoteCreate(body="x", version_id=1, row_index=-1)
+
+
+def test_update_location_is_optional() -> None:
+    assert NoteUpdate(body="x").location is None
+    moved = NoteUpdate(body="x", location={"version_id": 3, "row_index": 5, "column_index": 2})
+    assert moved.location is not None and moved.location.row_index == 5
+    # 파일 전체로 옮기기: 위치 필드 없이
+    assert NoteUpdate(body="x", location={}).location.row_index is None  # type: ignore[union-attr]

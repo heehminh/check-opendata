@@ -1,11 +1,11 @@
 import { useState } from "react";
 
 import { useDatasetNotes, useNoteMutations } from "@/api/hooks";
-import type { Note } from "@/api/types";
+import type { Note, NoteLocation } from "@/api/types";
 import { excelRow } from "@/lib/format";
 
 import { noteLocation } from "./location";
-import { NoteBody } from "./NoteItem";
+import { type LocationChoices, NoteBody } from "./NoteItem";
 
 /** 그리드에서 클릭한 위치. col 이 null 이면 행 전체 */
 export interface NoteTarget {
@@ -29,17 +29,20 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
   const { create } = useNoteMutations(datasetId);
   const [text, setText] = useState("");
 
+  const selected: NoteLocation | null = target && {
+    version_id: versionId,
+    row_index: target.row,
+    column_index: target.col,
+    column_name: target.columnName,
+    cell_value: target.value,
+  };
+  const file: NoteLocation = { version_id: versionId, row_index: null, column_index: null, column_name: null, cell_value: null };
+  const choices: LocationChoices = { selected, file };
+
   const submit = () => {
     if (!text.trim()) return;
     create.mutate(
-      {
-        body: text,
-        version_id: versionId,
-        row_index: target?.row ?? null,
-        column_index: target?.col ?? null,
-        column_name: target?.columnName ?? null,
-        cell_value: target?.value ?? null,
-      },
+      { body: text, ...(selected ?? file) },
       { onSuccess: () => setText("") },
     );
   };
@@ -93,7 +96,7 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
                 {n.version_id === null && n.row_index !== null && <span className="muted"> · 삭제된 버전</span>}
                 {n.cell_value !== null && <code className="note-value">{n.cell_value || "(빈 값)"}</code>}
               </button>
-              <NoteBody note={n} />
+              <NoteBody note={n} choices={choices} />
             </li>
           ))}
         </ul>

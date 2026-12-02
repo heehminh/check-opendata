@@ -5,7 +5,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import DB, get_dataset_or_404, get_version_or_404
-from app.api.schemas import NoteCreate, NoteOut, NoteUpdate
+from app.api.schemas import NoteCreate, NoteLocation, NoteOut, NoteUpdate
 from app.db.models import Dataset, Note
 
 router = APIRouter(prefix="/notes", tags=["notes"])
@@ -17,6 +17,15 @@ def _get_note_or_404(db: Session, note_id: int) -> Note:
     if note is None:
         raise HTTPException(404, "메모를 찾을 수 없습니다")
     return note
+
+
+def _check_location(db: Session, dataset_id: int, loc: NoteLocation) -> None:
+    if loc.version_id is not None and get_version_or_404(db, loc.version_id).dataset_id != dataset_id:
+        raise HTTPException(400, "이 데이터셋의 버전이 아닙니다")
+    if loc.row_index is not None and loc.version_id is None:
+        raise HTTPException(400, "행/셀 메모에는 버전이 필요합니다")
+    if loc.column_index is not None and loc.row_index is None:
+        raise HTTPException(400, "셀 메모에는 행이 필요합니다")
 
 
 @router.get("", response_model=list[NoteOut])
@@ -33,6 +42,10 @@ def list_notes(db: DB, q: str | None = None, limit: int = Query(500, ge=1, le=20
 def update_note(db: DB, note_id: int, body: NoteUpdate) -> Note:
     note = _get_note_or_404(db, note_id)
     note.body = body.body
+    if body.location is not None:
+        _check_location(db, note.dataset_id, body.location)
+        for field, value in body.location.model_dump().items():
+            setattr(note, field, value)
     db.commit()
     db.refresh(note)
     return note
@@ -54,10 +67,7 @@ def list_dataset_notes(db: DB, dataset_id: int) -> list[Note]:
 @dataset_router.post("", response_model=NoteOut, status_code=201)
 def create_note(db: DB, dataset_id: int, body: NoteCreate) -> Note:
     get_dataset_or_404(db, dataset_id)
-    if body.version_id is not None and get_version_or_404(db, body.version_id).dataset_id != dataset_id:
-        raise HTTPException(400, "이 데이터셋의 버전이 아닙니다")
-    if body.row_index is not None and body.version_id is None:
-        raise HTTPException(400, "행/셀 메모에는 버전이 필요합니다")
+    _check_location(db, dataset_id, body)
     note = Note(dataset_id=dataset_id, **body.model_dump())
     db.add(note)
     db.commit()

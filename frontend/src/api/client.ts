@@ -9,6 +9,7 @@ import type {
   JobKind,
   Note,
   NoteCreate,
+  NoteLocation,
   Page,
   Rule,
   RunDetail,
@@ -95,6 +96,8 @@ export const api = {
   notes: (q?: string) => request<Note[]>(`/notes${toQuery({ q })}`),
   datasetNotes: (datasetId: number) => request<Note[]>(`/datasets/${datasetId}/notes`),
   createNote: (datasetId: number, body: NoteCreate) => request<Note>(`/datasets/${datasetId}/notes`, json("POST", body)),
-  updateNote: (id: number, body: string) => request<Note>(`/notes/${id}`, json("PATCH", { body })),
+  /** location 을 주면 위치도 바꾼다 */
+  updateNote: (id: number, body: string, location?: NoteLocation) =>
+    request<Note>(`/notes/${id}`, json("PATCH", { body, location })),
   deleteNote: (id: number) => request<void>(`/notes/${id}`, { method: "DELETE" }),
 };

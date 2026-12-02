@@ -49,7 +49,13 @@ class DatasetListItem(ORMModel):
     last_reviewed_at: datetime | None
     reviewed_portal_updated_on: date | None
     last_error: str | None
+    manual_checked_at: datetime | None
+    manual_check_current: bool
     current_run: RunSummary | None
+
+
+class ManualCheckRequest(BaseModel):
+    checked: bool
 
 
 class DatasetDetail(DatasetListItem):

@@ -281,3 +281,9 @@ input[type="search"].input { width: 240px; }
 .column-defs summary { cursor: pointer; font-weight: 600; color: var(--primary); }
 .table.compact td, .table.compact th { padding: 6px 10px; }
 .table td.wrap { white-space: normal; min-width: 220px; }
+
+/* 데이터 목록: 수작업 검토 체크 */
+.table th.manual-col, .table td.manual-col { width: 1%; text-align: center; }
+.manual-check { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+.manual-check input { width: 16px; height: 16px; cursor: pointer; }
+.table tbody tr.row-manual-checked { background: #f6fbf7; }

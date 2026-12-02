@@ -60,6 +60,8 @@ export const api = {
   summary: () => request<StatusSummary>("/summary"),
   datasets: (q: DatasetQuery) => request<Page<DatasetListItem>>(`/datasets${toQuery({ ...q })}`),
   dataset: (id: number) => request<DatasetDetail>(`/datasets/${id}`),
+  setManualCheck: (id: number, checked: boolean) =>
+    request<DatasetListItem>(`/datasets/${id}/manual-check`, json("PUT", { checked })),
   reviewDataset: (id: number) => request<DatasetDetail>(`/datasets/${id}/review`, { method: "POST" }),
 
   dismiss: (datasetId: number, issueIds: number[], reason?: string) =>

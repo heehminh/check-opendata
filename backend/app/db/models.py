@@ -93,6 +93,10 @@ class Dataset(TimestampMixin, Base):
     # 마지막 검토가 대상으로 삼은 포털 수정일. 목록의 수정일이 이보다 크면 재검토 대상
     reviewed_portal_updated_on: Mapped[date | None] = mapped_column(Date)
     last_error: Mapped[str | None] = mapped_column(Text)
+    # 담당자가 목록에서 '수작업 검토'를 체크한 시각과 그때의 포털 수정일.
+    # 이후 포털 파일이 수정되면 체크는 남기되 '다시 확인 필요'로 본다 (manual_check_current)
+    manual_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    manual_checked_portal_updated_on: Mapped[date | None] = mapped_column(Date)
 
     current_version_id: Mapped[int | None] = mapped_column(
         ForeignKey("dataset_versions.id", use_alter=True, ondelete="SET NULL")
@@ -109,6 +113,12 @@ class Dataset(TimestampMixin, Base):
         order_by="DatasetVersion.id.desc()",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def manual_check_current(self) -> bool:
+        from app.services.manual_check_service import is_current
+
+        return is_current(self.manual_checked_at, self.manual_checked_portal_updated_on, self.portal_updated_on)
 
 
 class DatasetVersion(Base):

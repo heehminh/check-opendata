@@ -82,6 +82,18 @@ export function useRevalidate(datasetId: number) {
   });
 }
 
+/** 목록의 수작업 검토 체크/해제 */
+export function useManualCheck() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, checked }: { id: number; checked: boolean }) => api.setManualCheck(id, checked),
+    onSuccess: (_, { id }) => {
+      qc.invalidateQueries({ queryKey: ["datasets"] });
+      qc.invalidateQueries({ queryKey: keys.dataset(id) });
+    },
+  });
+}
+
 /** 검토해제/해제취소. dismiss=false 면 복원 */
 export function useDismiss(datasetId: number) {
   const invalidate = useInvalidateDataset(datasetId);

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { useDatasets, useSummary } from "@/api/hooks";
-import type { DatasetQuery, ReviewStatus } from "@/api/types";
+import { useDatasets, useManualCheck, useSummary } from "@/api/hooks";
+import type { DatasetListItem, DatasetQuery, ReviewStatus } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { JobPanel } from "@/components/JobPanel";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
@@ -17,6 +17,7 @@ export function DashboardPage() {
     status: status ? [status] : undefined,
     q: params.get("q") ?? undefined,
     has_errors: params.get("errors") === "1" ? true : undefined,
+    manual_checked: params.get("manual") === "0" ? false : undefined,
     sort: (params.get("sort") as DatasetQuery["sort"]) ?? "errors",
     page: Number(params.get("page") ?? 1),
     size: PAGE_SIZE,
@@ -123,6 +124,14 @@ function DatasetTable({
             />
             오류 있는 것만
           </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={query.manual_checked === false}
+              onChange={(e) => onChange({ manual: e.target.checked ? "0" : undefined })}
+            />
+            수작업 검토 안 한 것만
+          </label>
           <select
             className="input"
             value={query.sort}
@@ -146,6 +155,7 @@ function DatasetTable({
         <table className="table">
           <thead>
             <tr>
+              <th className="manual-col">수작업 검토</th>
               <th>데이터명</th>
               <th>형식</th>
               <th>상태</th>
@@ -157,7 +167,10 @@ function DatasetTable({
           </thead>
           <tbody>
             {data?.items.map((d) => (
-              <tr key={d.id}>
+              <tr key={d.id} className={d.manual_check_current ? "row-manual-checked" : undefined}>
+                <td className="manual-col">
+                  <ManualCheck dataset={d} />
+                </td>
                 <td className="title-cell">
                   <Link to={`/datasets/${d.id}`}>{d.title}</Link>
                   <span className="muted small">
@@ -181,7 +194,7 @@ function DatasetTable({
             ))}
             {data && data.items.length === 0 && (
               <tr>
-                <td colSpan={7} className="empty">
+                <td colSpan={8} className="empty">
                   조건에 맞는 데이터가 없습니다.
                 </td>
               </tr>
@@ -201,5 +214,26 @@ function DatasetTable({
         </button>
       </div>
     </section>
+  );
+}
+
+function ManualCheck({ dataset: d }: { dataset: DatasetListItem }) {
+  const mutation = useManualCheck();
+  // 체크 후 포털 파일이 수정됐으면 체크를 풀어 보여주고, 다시 확인하도록 안내
+  const outdated = !!d.manual_checked_at && !d.manual_check_current;
+  const title = d.manual_checked_at
+    ? `${formatDateTime(d.manual_checked_at)} 확인${outdated ? " · 이후 포털 파일이 수정되어 다시 확인 필요" : ""}`
+    : "직접 확인했으면 체크";
+  return (
+    <label className="manual-check" title={title}>
+      <input
+        type="checkbox"
+        checked={d.manual_check_current}
+        disabled={mutation.isPending}
+        onChange={(e) => mutation.mutate({ id: d.id, checked: e.target.checked })}
+        aria-label={`${d.title} 수작업 검토`}
+      />
+      {outdated && <span className="sev-text-warning small">다시 확인</span>}
+    </label>
   );
 }

@@ -59,6 +59,10 @@ export interface DatasetListItem {
   last_reviewed_at: string | null;
   reviewed_portal_updated_on: string | null;
   last_error: string | null;
+  /** 수작업 검토 체크 시각 (해제하면 null) */
+  manual_checked_at: string | null;
+  /** 체크가 있고, 그 뒤 포털 파일이 수정되지 않았으면 true */
+  manual_check_current: boolean;
   current_run: RunSummary | null;
 }
 
@@ -193,6 +197,7 @@ export interface DatasetQuery {
   status?: ReviewStatus[];
   q?: string;
   has_errors?: boolean;
+  manual_checked?: boolean;
   sort?: "updated" | "reviewed" | "errors" | "title";
   page?: number;
   size?: number;

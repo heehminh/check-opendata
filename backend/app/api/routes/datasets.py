@@ -11,13 +11,14 @@ from app.api.schemas import (
     DismissalOut,
     DismissRequest,
     DismissResult,
+    ManualCheckRequest,
     Page,
     RunSummary,
     StatusSummary,
     VersionOut,
 )
 from app.db.models import Dataset, DatasetVersion, IssueDismissal, Job, ValidationRun
-from app.services import dismissal_service, job_runner
+from app.services import dismissal_service, job_runner, manual_check_service
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 summary_router = APIRouter(tags=["summary"])
@@ -57,6 +58,7 @@ def list_datasets(
     ext: str | None = None,
     q: str | None = None,
     has_errors: bool | None = None,
+    manual_checked: bool | None = None,
     sort: SortKey = "updated",
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=500),
@@ -73,6 +75,10 @@ def list_datasets(
         stmt = stmt.where(ValidationRun.error_count > 0)
     elif has_errors is False:
         stmt = stmt.where(or_(ValidationRun.error_count == 0, ValidationRun.id.is_(None)))
+    if manual_checked is True:
+        stmt = stmt.where(manual_check_service.current_clause())
+    elif manual_checked is False:
+        stmt = stmt.where(~manual_check_service.current_clause())
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     order = {
@@ -104,6 +110,16 @@ def get_dataset(db: DB, dataset_id: int) -> DatasetDetail:
         for v in versions
     ]
     return detail
+
+
+@router.put("/{dataset_id}/manual-check", response_model=DatasetListItem)
+def set_manual_check(db: DB, dataset_id: int, body: ManualCheckRequest) -> Dataset:
+    """수작업 검토 체크/해제. 담당자가 파일을 직접 확인했다는 표시."""
+    ds = get_dataset_or_404(db, dataset_id)
+    manual_check_service.set_checked(ds, body.checked)
+    db.commit()
+    db.refresh(ds)
+    return ds
 
 
 @router.post("/{dataset_id}/dismissals", response_model=DismissResult)

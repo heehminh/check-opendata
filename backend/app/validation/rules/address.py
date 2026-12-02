@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Callable, Iterator
+from enum import StrEnum
 
 from app.db.models import Severity
 from app.validation.base import IssueRecord, Rule, ValidationContext
@@ -20,9 +21,44 @@ from app.validation.sigungu import GU_NAMES, SIGUNGU_OWNERS, gu_mismatch, parse_
 from app.validation.values import ValueType
 
 ADDRESS_HINTS = ("주소", "소재지", "address", "Address", "ADDRESS")
-STYLE_LABEL = {SidoStyle.SHORT: "약칭", SidoStyle.FULL: "정식 명칭", SidoStyle.CITY: "'시' 표기"}
+STYLE_LABEL = {SidoStyle.SHORT: "약칭", SidoStyle.FULL: "정식 명칭", SidoStyle.CITY: "'OO시' 표기"}
 _SIDO_BY_SHORT = {s.short: s for s in SIDO_LIST}
 PreferredFull = Callable[[Sido], str | None]
+
+
+class Convention(StrEnum):
+    """컬럼 전체의 시도명 표기 방식. 도는 정식 명칭과 평소 표기가 같아서(경기도) 두 방식 모두에 맞는다."""
+
+    OFFICIAL = "official"  # 서울특별시, 부산광역시, 경기도
+    COMMON = "common"  # 서울시, 부산시, 경기도 (광역시만 'OO시')
+    SHORT = "short"  # 서울, 부산, 경기
+
+
+CONVENTION_LABEL = {
+    Convention.OFFICIAL: "정식 명칭(서울특별시·경기도)",
+    Convention.COMMON: "'서울시·경기도' 식 표기",
+    Convention.SHORT: "약칭(서울·경기)",
+}
+
+
+def _conventions(sido: Sido, style: SidoStyle) -> frozenset[Convention]:
+    """이 시도 표기가 맞는 표기 방식들. 'OO시' 표기가 없는 시도(도, 광주)는 정식 명칭이 곧 평소 표기다."""
+    if style == SidoStyle.SHORT:
+        return frozenset({Convention.SHORT})
+    if style == SidoStyle.CITY:
+        return frozenset({Convention.COMMON})
+    if sido.city:  # 서울특별시: 평소에는 '서울시'로 쓰므로 정식 명칭 방식에만 해당
+        return frozenset({Convention.OFFICIAL})
+    return frozenset({Convention.OFFICIAL, Convention.COMMON})
+
+
+def _form(sido: Sido, conv: Convention, prefer_full: str | None) -> str:
+    """시도를 주어진 표기 방식으로 쓴 이름."""
+    if conv == Convention.SHORT:
+        return sido.short
+    if conv == Convention.COMMON and sido.city:
+        return sido.city
+    return prefer_full or sido.full
 
 
 def _first_token(value: str) -> str:
@@ -87,7 +123,8 @@ class SidoNameRule(Rule):
     title = "주소 시도·시군구"
     description = (
         "주소 컬럼의 시도명, 시군구, 일반구를 검사합니다. 사전에 없는 오타(예: 경뷱→경북), "
-        "같은 컬럼 안의 표기 혼용(전남/전라남도, 대구/대구시), 같은 시도의 옛 이름·새 이름 혼용"
+        "같은 컬럼 안의 표기 혼용(전남/전라남도, 서울/서울시/서울특별시. 경기도처럼 'OO시' 표기가 없는 도는 "
+        "정식 명칭과 '서울시·경기도' 식 표기 양쪽에 맞는 것으로 셈), 같은 시도의 옛 이름·새 이름 혼용"
         "(강원도/강원특별자치도), 시도명 없이 시군구로 시작하는 주소, "
         "시도와 맞지 않는 시군구(예: 경북 순천시), 시와 맞지 않는 구(예: 수원시 분당구), "
         "시와 구를 붙여 쓴 주소(예: 포항시남구)를 찾습니다. 시도와 시군구가 따로 된 컬럼(우편번호 표 등)도 "
@@ -152,7 +189,7 @@ class SidoNameRule(Rule):
 
     def _check_column(self, ctx: ValidationContext, p: ColumnProfile) -> Iterator[IssueRecord]:
         parsed: list[tuple[int, str, Sido | None, SidoStyle | None]] = []
-        style_counts: Counter[SidoStyle] = Counter()
+        conv_counts: Counter[Convention] = Counter()  # 표기 방식별로 맞는 행 수 (한 행이 여러 방식에 맞을 수 있음)
         full_forms: Counter[tuple[str, str]] = Counter()  # (시도 약칭, 실제 쓴 정식 명칭)
         for r, v in enumerate(p.values):
             token = _first_token(v)
@@ -161,14 +198,15 @@ class SidoNameRule(Rule):
             hit = SIDO_LOOKUP.get(token)
             if hit:
                 sido, style = hit
-                style_counts[style] += 1
+                conv_counts.update(_conventions(sido, style))
                 if style == SidoStyle.FULL:
                     full_forms[(sido.short, token)] += 1
                 parsed.append((r, token, sido, style))
             else:
                 parsed.append((r, token, None, None))
 
-        major_style = style_counts.most_common(1)[0][0] if style_counts else None
+        # 가장 많은 행이 맞는 표기 방식 (같은 수면 정식 명칭 → 'OO시' 표기 → 약칭 순)
+        major = max(Convention, key=lambda c: conv_counts[c]) if conv_counts else None
 
         def preferred_full(sido: Sido) -> str | None:
             """정식 명칭으로 고칠 때 쓸 이름: 현재 이름을 쓴 행이 있으면 현재 이름, 아니면 가장 많이 쓴 이름."""
@@ -180,14 +218,15 @@ class SidoNameRule(Rule):
         for r, token, sido, style in parsed:
             v = p.values[r]
             if sido is None:
-                yield from self._check_unknown_sido(ctx, p, r, token, major_style, preferred_full, bool(style_counts))
+                yield from self._check_unknown_sido(ctx, p, r, token, major, preferred_full, bool(conv_counts))
                 continue
-            assert style is not None and major_style is not None
-            if style != major_style and style_counts[style] < style_counts[major_style]:
-                fixed = sido_form(sido, major_style, preferred_full(sido))
+            assert style is not None and major is not None
+            convs = _conventions(sido, style)
+            fixed = _form(sido, major, preferred_full(sido))
+            if major not in convs and max(conv_counts[c] for c in convs) < conv_counts[major] and fixed != token:
                 yield self.issue(
-                    f"시도명 표기 혼용: 대부분 {STYLE_LABEL[major_style]}({style_counts[major_style]}건)인데 "
-                    f"'{token}' 은 {STYLE_LABEL[style]}입니다. '{fixed}' 로 통일을 권장합니다.",
+                    f"시도명 표기 혼용: 이 컬럼은 대부분 {CONVENTION_LABEL[major]}로 씁니다({conv_counts[major]}건). "
+                    f"'{token}' 은(는) {STYLE_LABEL[style]}입니다. '{fixed}' 로 통일을 권장합니다.",
                     row=r, col=p.index, ctx=ctx, value=v,
                 )
             elif token in sido.aliases_full and full_forms[(sido.short, sido.full)]:
@@ -201,7 +240,7 @@ class SidoNameRule(Rule):
 
     def _check_unknown_sido(
         self, ctx: ValidationContext, p: ColumnProfile, r: int, token: str,
-        major_style: SidoStyle | None, preferred_full: PreferredFull, has_sido: bool,
+        major: Convention | None, preferred_full: PreferredFull, has_sido: bool,
     ) -> Iterator[IssueRecord]:
         """첫 단어가 시도 사전에 없을 때: 오타, 시도명이 빠진 주소, 시도명과 시군구를 붙여 쓴 주소.
 
@@ -211,7 +250,7 @@ class SidoNameRule(Rule):
         suggestion = suggest_sido(token)
         if suggestion:
             s, _ = SIDO_LOOKUP[suggestion]
-            fixed = sido_form(s, major_style, preferred_full(s)) if major_style else suggestion
+            fixed = _form(s, major, preferred_full(s)) if major else suggestion
             yield self.issue(f"시도명 '{token}' 은(는) 존재하지 않습니다. '{fixed}' 의 오타로 보입니다.",
                              row=r, col=p.index, ctx=ctx, value=v, severity=Severity.ERROR)
         elif not has_sido:
@@ -219,7 +258,7 @@ class SidoNameRule(Rule):
         elif parsed := parse_sigungu(v):
             si, gu, glued = parsed
             owner = _only_owner(si)
-            prefix = f"{sido_form(owner, major_style, preferred_full(owner))} " if owner and major_style else ""
+            prefix = f"{_form(owner, major, preferred_full(owner))} " if owner and major else ""
             if glued:
                 msg = (f"시도명 없이 '{token}' 으로 시작하고, 시와 구 사이 띄어쓰기도 없습니다. "
                        f"'{prefix}{si} {gu}' 처럼 써 주세요.")

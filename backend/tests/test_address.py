@@ -180,3 +180,24 @@ def test_glued_minority_in_sigungu_column() -> None:
     assert "시와 구 표기 혼용" in issue.message and "'포항시 북구'" in issue.message
     # 컬럼 전체가 붙여 쓰기로 일관되면 표시하지 않음
     assert _pairs([("경기", "수원시장안구"), ("경북", "포항시남구"), ("강원", "양양군")] * 3) == []
+
+
+def test_province_full_name_does_not_outvote_city_style() -> None:
+    # 실제 사례: 임대 관리 현황 '소재지'
+    # 경기도·강원도가 많아 '정식 명칭이 대부분'으로 잘못 보고 서울시 → 서울특별시를 권장했음
+    rows = ["경기도 수원시 팔달구"] * 40 + ["강원도 춘천시"] * 20 + ["서울시 중구 봉래동"] * 13 + ["인천시 부평구"] * 8
+    rows += ["광주광역시 북구"] * 10  # 광주는 'OO시' 표기가 없어 정식 명칭이 곧 평소 표기
+    assert _a001(rows) == []
+
+
+def test_minority_official_name_among_city_style() -> None:
+    rows = ["경기도 수원시 팔달구"] * 40 + ["서울시 중구 봉래동"] * 13 + ["서울특별시 종로구"] * 2
+    issues = _a001(rows)
+    assert len(issues) == 2 and all("'서울시' 로 통일" in i.message for i in issues)
+    assert "'서울시·경기도' 식 표기" in issues[0].message
+
+
+def test_short_names_among_city_style_suggest_common_form() -> None:
+    rows = ["경기도 수원시 팔달구"] * 40 + ["서울시 중구"] * 13 + ["부산 동구 좌천동", "충남 아산시 온천동"]
+    messages = sorted(i.message for i in _a001(rows))
+    assert any("'부산시' 로 통일" in m for m in messages) and any("'충청남도' 로 통일" in m for m in messages)

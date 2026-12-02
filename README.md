@@ -52,6 +52,33 @@ docker compose up -d --build
   - Docker Desktop → Settings → General → **Start Docker Desktop when you sign in** 켜기
   - 03:00에 정확히 실행되길 원하면 Windows 전원 설정에서 그 시간에 절전으로 들어가지 않게 설정
 
+### 백업과 복원
+`backup` 서비스가 하루 한 번 프로젝트 폴더의 `backups/`에 백업합니다(`scripts/backup.sh`). 메모·검토해제·수작업 검토 체크·수정본이 모두 들어 있습니다.
+- `backups/db/opendata_YYYYMMDD_HHMMSS.dump`: DB 전체. 14일(`BACKUP_KEEP_DAYS`) 지난 것은 자동 삭제
+- `backups/files/`: 내려받은 원본과 수정본 파일. 새 파일만 추가로 복사
+- 1시간마다 확인해 그날 백업이 없으면 만듭니다. PC가 꺼져 있었어도 켜지면 바로 그날 백업을 만듭니다.
+- `backups/`는 같은 디스크에 있으니, 디스크 고장까지 대비하려면 가끔 다른 곳(NAS, 외장 디스크 등)에 복사해 두세요.
+
+```powershell
+# 지금 바로 백업
+docker compose exec backup sh /backup.sh once
+# 백업 목록 / 로그
+docker compose exec backup ls /backups/db
+docker compose logs backup
+```
+
+복원 (현재 DB 내용을 백업 시점으로 되돌립니다):
+
+```powershell
+docker compose stop backend
+docker compose exec backup pg_restore -d opendata --clean --if-exists --no-owner /backups/db/opendata_YYYYMMDD_HHMMSS.dump
+# 저장 파일도 사라졌다면 (docker compose down -v 등)
+docker compose run --rm -v ./backups/files:/restore:ro backend sh -c "cp -rn /restore/. /data/files/"
+docker compose start backend
+```
+
+> `docker compose down -v`는 DB와 저장 파일 볼륨을 지웁니다. 끌 때는 `docker compose down`이나 `stop`만 쓰세요.
+
 ## 기술 스택
 
 | 영역 | 사용 기술 |

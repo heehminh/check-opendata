@@ -232,3 +232,6 @@ backend/data/
 # 사내 루트 인증서 (certs/README.md 참고)
 certs/*
 !certs/README.md
+
+# DB·파일 백업 (scripts/backup.sh)
+backups/

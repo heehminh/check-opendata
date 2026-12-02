@@ -15,6 +15,7 @@ import {
 import { api } from "@/api/client";
 import type { DatasetDetail, Issue, Note, PortalColumnDef, Version } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
+import { ManualCheck } from "@/components/ManualCheck";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
 import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
 import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
@@ -68,6 +69,7 @@ function DatasetHeader({ dataset }: { dataset: DatasetDetail }) {
         <h1>{dataset.title}</h1>
         <StatusBadge status={dataset.review_status} />
         {dataset.portal_meta.delisted && <span className="badge status-failed">목록에서 사라짐</span>}
+        <ManualCheck dataset={dataset} withLabel />
       </div>
       <dl className="meta-grid">
         <Meta label="포털 수정일" value={formatDate(dataset.portal_updated_on)} />

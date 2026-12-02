@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { useDatasets, useManualCheck, useSummary } from "@/api/hooks";
-import type { DatasetListItem, DatasetQuery, ReviewStatus } from "@/api/types";
+import { useDatasets, useSummary } from "@/api/hooks";
+import type { DatasetQuery, ReviewStatus } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { JobPanel } from "@/components/JobPanel";
+import { ManualCheck } from "@/components/ManualCheck";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { STATUS_HINT, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
 
@@ -214,26 +215,5 @@ function DatasetTable({
         </button>
       </div>
     </section>
-  );
-}
-
-function ManualCheck({ dataset: d }: { dataset: DatasetListItem }) {
-  const mutation = useManualCheck();
-  // 체크 후 포털 파일이 수정됐으면 체크를 풀어 보여주고, 다시 확인하도록 안내
-  const outdated = !!d.manual_checked_at && !d.manual_check_current;
-  const title = d.manual_checked_at
-    ? `${formatDateTime(d.manual_checked_at)} 확인${outdated ? " · 이후 포털 파일이 수정되어 다시 확인 필요" : ""}`
-    : "직접 확인했으면 체크";
-  return (
-    <label className="manual-check" title={title}>
-      <input
-        type="checkbox"
-        checked={d.manual_check_current}
-        disabled={mutation.isPending}
-        onChange={(e) => mutation.mutate({ id: d.id, checked: e.target.checked })}
-        aria-label={`${d.title} 수작업 검토`}
-      />
-      {outdated && <span className="sev-text-warning small">다시 확인</span>}
-    </label>
   );
 }

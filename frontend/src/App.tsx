@@ -1,11 +1,13 @@
 import { Link, Route, Routes } from "react-router-dom";
 
+import { useTheme } from "@/lib/theme";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DatasetPage } from "@/pages/DatasetPage";
 import { NotesPage } from "@/pages/NotesPage";
 import { RulesPage } from "@/pages/RulesPage";
 
 export function App() {
+  const { theme, toggle } = useTheme();
   return (
     <div className="app">
       <header className="topbar">
@@ -18,6 +20,13 @@ export function App() {
           <Link to="/">대시보드</Link>
           <Link to="/notes">메모</Link>
           <Link to="/rules">검증 규칙</Link>
+          <button
+            className="theme-toggle"
+            onClick={toggle}
+            title={theme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
+          >
+            {theme === "dark" ? "☀ 라이트" : "☾ 다크"}
+          </button>
         </nav>
       </header>
       <main>

@@ -429,3 +429,6 @@ input[type="search"].input { width: 240px; }
 .table tbody tr.row-recent { background: var(--primary-weak); }
 .table tbody tr.row-recent td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 .recent-badge { align-self: flex-start; background: var(--primary); color: var(--on-primary); }
+
+/* 큰 파일 행 구간 선택 */
+.range-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 4px 10px; }

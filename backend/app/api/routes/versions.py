@@ -46,7 +46,7 @@ def _download(content: bytes, file_name: str, media_type: str) -> Response:
 
 @router.get("/{version_id}/table", response_model=TableOut)
 def get_table(
-    db: DB, version_id: int, offset: int = Query(0, ge=0), limit: int = Query(100_000, ge=1, le=500_000)
+    db: DB, version_id: int, offset: int = Query(0, ge=0), limit: int = Query(300_000, ge=1, le=500_000)
 ) -> TableOut:
     version = get_version_or_404(db, version_id)
     table = load_table(version)

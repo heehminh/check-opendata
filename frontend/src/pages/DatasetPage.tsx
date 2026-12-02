@@ -12,7 +12,7 @@ import {
   useTable,
   useUpload,
 } from "@/api/hooks";
-import { api } from "@/api/client";
+import { api, TABLE_CHUNK } from "@/api/client";
 import type { DatasetDetail, Issue, Note, PortalColumnDef, Version } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
 import { ManualCheck } from "@/components/ManualCheck";
@@ -181,7 +181,19 @@ function VersionWorkspace({
   version: Version;
   onSelectVersion: (id: number) => void;
 }) {
-  const { data: table, isLoading: tableLoading } = useTable(version.id);
+  const [params, setParams] = useSearchParams();
+  // 메모 화면 등에서 ?row=&col= 로 이동해 온 경우 처음 그릴 때 그 셀로 스크롤
+  const [initialFocus] = useState(() => {
+    const row = params.get("row");
+    if (row === null) return null;
+    const col = params.get("col");
+    return { row: Number(row), col: col === null ? null : Number(col) };
+  });
+  // 행이 TABLE_CHUNK 보다 많은 파일은 구간으로 나눠 받는다. offset = 지금 보고 있는 구간의 첫 행
+  const [offset, setOffset] = useState(() => (initialFocus ? chunkStart(initialFocus.row) : 0));
+  // 구간을 바꾼 뒤 새 표를 처음 그릴 때 스크롤할 위치
+  const [gridFocus, setGridFocus] = useState(initialFocus);
+  const { data: table, isLoading: tableLoading } = useTable(version.id, offset);
   const { data: issuesData } = useIssues(version.id);
   const [showDiff, setShowDiff] = useState(version.kind === "revision");
   const { data: diff } = useDiff(version.id, showDiff && version.parent_id !== null);
@@ -194,14 +206,6 @@ function VersionWorkspace({
   const [gridKey, setGridKey] = useState(0);
   const [cellFocus, setCellFocus] = useState<CellFocus | null>(null);
   const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
-  const [params, setParams] = useSearchParams();
-  // 메모 화면 등에서 ?row=&col= 로 이동해 온 경우 처음 그릴 때 그 셀로 스크롤
-  const [initialFocus] = useState(() => {
-    const row = params.get("row");
-    if (row === null) return null;
-    const col = params.get("col");
-    return { row: Number(row), col: col === null ? null : Number(col) };
-  });
   // 오른쪽 패널 탭. 메모 화면에서 위치를 눌러 들어오면 메모 탭부터
   const [sideTab, setSideTab] = useState<"issues" | "notes">(initialFocus ? "notes" : "issues");
   const { data: notes } = useDatasetNotes(dataset.id);
@@ -231,6 +235,20 @@ function VersionWorkspace({
     return { notedCells: cells, notedRows: rows };
   }, [notes, version.id]);
 
+  /** 셀로 이동. 다른 구간의 행이면 그 구간을 받아 온 뒤 이동 */
+  const focusCell = (row: number | null, col: number | null) => {
+    if (row === null || chunkStart(row) === offset) {
+      gridRef.current?.focusCell(row, col);
+      return;
+    }
+    if (dirty > 0) {
+      window.alert("수정 중인 내용을 저장하거나 취소한 뒤 다른 행 구간으로 이동할 수 있습니다.");
+      return;
+    }
+    setGridFocus({ row, col });
+    setOffset(chunkStart(row));
+  };
+
   const goToNote = (n: Note) => {
     if (n.version_id === null) return; // 버전이 지워졌거나 파일 전체 메모
     if (n.version_id !== version.id) {
@@ -240,7 +258,7 @@ function VersionWorkspace({
       setParams(next, { replace: true });
       return;
     }
-    if (n.row_index !== null) gridRef.current?.focusCell(n.row_index, n.column_index);
+    if (n.row_index !== null) focusCell(n.row_index, n.column_index);
   };
 
   /** 셀 클릭: 메모 위치로 잡고, 의심 항목(검토해제 포함)이 있으면 이슈 패널을 그 셀의 사유 목록으로 전환 */
@@ -455,13 +473,20 @@ function VersionWorkspace({
           {tableLoading && <p className="muted">표를 불러오는 중…</p>}
           {table && (
             <>
-              {table.total > table.rows.length && (
-                <p className="muted small">
-                  전체 {formatNumber(table.total)}행 중 {formatNumber(table.rows.length)}행만 표시합니다.
-                </p>
+              {table.total > TABLE_CHUNK && (
+                <RangeBar
+                  total={table.total}
+                  offset={offset}
+                  issueRows={index.rowsWithIssues}
+                  disabled={dirty > 0}
+                  onChange={(o) => {
+                    setGridFocus(null);
+                    setOffset(o);
+                  }}
+                />
               )}
               <DataGrid
-                key={gridKey}
+                key={`${gridKey}-${offset}`}
                 ref={gridRef}
                 table={table}
                 index={index}
@@ -474,7 +499,7 @@ function VersionWorkspace({
                 onCellSelect={selectCell}
                 notedCells={notedCells}
                 notedRows={notedRows}
-                initialFocus={initialFocus}
+                initialFocus={gridFocus}
               />
             </>
           )}
@@ -502,7 +527,7 @@ function VersionWorkspace({
             <IssuePanel
               datasetId={dataset.id}
               data={issuesData}
-              onSelect={(i: Issue) => gridRef.current?.focusCell(i.row_index, i.column_index)}
+              onSelect={(i: Issue) => focusCell(i.row_index, i.column_index)}
               focus={cellFocus}
               onClearFocus={() => setCellFocus(null)}
             />
@@ -518,5 +543,55 @@ function VersionWorkspace({
         </div>
       </section>
     </>
+  );
+}
+
+const chunkStart = (row: number) => Math.floor(row / TABLE_CHUNK) * TABLE_CHUNK;
+
+/** 행이 아주 많은 파일: 보고 있는 행 구간 선택 (구간마다 의심 행 수 표시) */
+function RangeBar({
+  total,
+  offset,
+  issueRows,
+  disabled,
+  onChange,
+}: {
+  total: number;
+  offset: number;
+  issueRows: Set<number>;
+  disabled: boolean;
+  onChange: (offset: number) => void;
+}) {
+  const ranges = useMemo(() => {
+    const out: { start: number; end: number; issues: number }[] = [];
+    for (let start = 0; start < total; start += TABLE_CHUNK) out.push({ start, end: Math.min(start + TABLE_CHUNK, total), issues: 0 });
+    for (const r of issueRows) {
+      const range = out[Math.floor(r / TABLE_CHUNK)];
+      if (range) range.issues += 1;
+    }
+    return out;
+  }, [total, issueRows]);
+  return (
+    <div className="range-bar">
+      <label className="field">
+        <span>행 구간</span>
+        <select
+          className="input"
+          value={offset}
+          disabled={disabled}
+          title={disabled ? "수정 중에는 구간을 바꿀 수 없습니다" : undefined}
+          onChange={(e) => onChange(Number(e.target.value))}
+        >
+          {ranges.map((r) => (
+            <option key={r.start} value={r.start}>
+              {formatNumber(excelRow(r.start))} ~ {formatNumber(excelRow(r.end - 1))}행 · 의심 {formatNumber(r.issues)}행
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="muted small">
+        전체 {formatNumber(total)}행이라 {formatNumber(TABLE_CHUNK)}행씩 나눠 보여줍니다. 의심 항목·메모를 누르면 해당 구간으로 이동합니다.
+      </span>
+    </div>
   );
 }

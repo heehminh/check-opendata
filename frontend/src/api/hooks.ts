@@ -7,7 +7,7 @@ export const keys = {
   summary: ["summary"] as const,
   datasets: (q: DatasetQuery) => ["datasets", q] as const,
   dataset: (id: number) => ["dataset", id] as const,
-  table: (vid: number) => ["table", vid] as const,
+  table: (vid: number, offset: number) => ["table", vid, offset] as const,
   issues: (vid: number) => ["issues", vid] as const,
   diff: (vid: number) => ["diff", vid] as const,
   rules: ["rules"] as const,
@@ -23,8 +23,15 @@ export const useDatasets = (q: DatasetQuery) =>
 
 export const useDataset = (id: number) => useQuery({ queryKey: keys.dataset(id), queryFn: () => api.dataset(id) });
 
-export const useTable = (vid: number | undefined) =>
-  useQuery({ queryKey: keys.table(vid ?? 0), queryFn: () => api.table(vid!), enabled: !!vid, staleTime: Infinity });
+/** 표 데이터 (offset 부터 TABLE_CHUNK 행). 큰 파일은 구간을 바꿔 가며 받으므로 지난 구간은 빨리 버린다 */
+export const useTable = (vid: number | undefined, offset = 0) =>
+  useQuery({
+    queryKey: keys.table(vid ?? 0, offset),
+    queryFn: () => api.table(vid!, offset),
+    enabled: !!vid,
+    staleTime: Infinity,
+    gcTime: 30_000,
+  });
 
 export const useIssues = (vid: number | undefined) =>
   useQuery({ queryKey: keys.issues(vid ?? 0), queryFn: () => api.issues(vid!), enabled: !!vid });

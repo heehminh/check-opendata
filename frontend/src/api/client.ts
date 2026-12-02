@@ -18,6 +18,9 @@ import type {
   Version,
 } from "./types";
 
+/** 표를 한 번에 받는 최대 행 수. 이보다 긴 파일은 구간으로 나눠 받는다 (브라우저 메모리 보호) */
+export const TABLE_CHUNK = 300_000;
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -73,7 +76,8 @@ export const api = {
   restore: (datasetId: number, issueIds: number[]) =>
     request<{ changed: number }>(`/datasets/${datasetId}/dismissals/restore`, json("POST", { issue_ids: issueIds })),
 
-  table: (versionId: number) => request<TableData>(`/versions/${versionId}/table`),
+  table: (versionId: number, offset = 0, limit = TABLE_CHUNK) =>
+    request<TableData>(`/versions/${versionId}/table${toQuery({ offset, limit })}`),
   issues: (versionId: number) => request<IssuesResponse>(`/versions/${versionId}/issues`),
   diff: (versionId: number) => request<Diff>(`/versions/${versionId}/diff`),
   revalidate: (versionId: number) => request<RunDetail>(`/versions/${versionId}/validate`, { method: "POST" }),

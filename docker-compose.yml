@@ -17,7 +17,10 @@ services:
       retries: 20
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      additional_contexts:
+        certs: ./certs
     restart: unless-stopped  # Docker 가 다시 뜨면(재부팅 등) 자동으로 다시 실행
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-opendata}:${POSTGRES_PASSWORD:-opendata}@db:5432/${POSTGRES_DB:-opendata}
@@ -36,7 +39,10 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      additional_contexts:
+        certs: ./certs
     restart: unless-stopped  # Docker 가 다시 뜨면(재부팅 등) 자동으로 다시 실행
     ports:
       - "${FRONTEND_PORT:-8080}:80"

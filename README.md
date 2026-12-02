@@ -37,6 +37,8 @@ docker compose up -d --build
 - 대시보드: http://localhost:8080
 - API 문서(Swagger): http://localhost:8000/docs
 
+사내망처럼 HTTPS 검사 장비(DLP·프록시)가 있어 빌드나 수집이 `CERTIFICATE_VERIFY_FAILED` 로 실패하면, 그 장비의 루트 인증서를 `certs/` 에 넣고 다시 빌드하세요 ([certs/README.md](certs/README.md)).
+
 처음 실행하면 대시보드에서 **전체 실행**을 누르세요. 목록 약 400건을 받고 CSV 약 280건을 검토하며, 포털에 부담을 주지 않도록 요청 간격을 두기 때문에 10분 정도 걸립니다.
 
 ### 로컬 PC에서 매일 자동 실행하기

@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     outlier_iqr_k: float = 3.0
     outlier_min_samples: int = 30
     outlier_max_ratio: float = 0.01  # 이상치 비율이 이보다 크면 분포 자체가 넓은 것으로 보고 해당 컬럼은 건너뜀
+    # 포털 컬럼 정의 규칙(C002~C004): 컬럼 값 중 이 비율 이상이 정의와 다르면 데이터가 아니라
+    # 정의(또는 파일 전체의 표기 형식)가 틀린 것으로 보고, 셀마다 표시하지 않고 컬럼 단위 '정의 수정 필요' 1건으로 낸다
+    spec_definition_ratio: float = 0.5
     category_max_distinct: int = 50
     max_issues_per_rule: int = 5000  # 규칙 하나가 너무 많은 이슈를 쏟아내는 것 방지
 

@@ -74,7 +74,9 @@ def test_spec_structure_mismatch_and_no_spec() -> None:
 
 
 def test_numeric_spec_comma_and_missing_token_are_warnings() -> None:
-    issues = _issues("열차종별,열차번호,운행요일\n화물,\"1,234\",매일\n화물,-,매일\n")
+    # 정상 숫자 사이에 섞인 소수의 쉼표·결측 표기 → 셀 단위 경고 (과반이면 컬럼 단위로 바뀜, 아래 테스트)
+    rows = "\n".join(["화물,3001,매일"] * 10 + ['화물,"1,234",매일', "화물,-,매일"])
+    issues = _issues("열차종별,열차번호,운행요일\n" + rows + "\n")
     c002 = sorted((i.value, i.severity) for i in issues if i.rule_code == "C002")
     assert c002 == [("-", "warning"), ("1,234", "warning")]
 
@@ -98,3 +100,63 @@ def test_digit_mask_is_upper_bound_of_digits() -> None:
     assert ok("9|99", "7") and ok("9|99", "42") and not ok("9|99", "100")
     assert not ok("9", "2.5")  # 소수점 없는 마스크 → 정수만
     assert ok("99|999|999.999", "12.345") and not ok("99|999|999.999", "1.2345")
+
+
+# ---- 컬럼 값의 과반이 정의와 다르면: 데이터가 아니라 정의(형식)를 고칠 문제 → 컬럼 단위 1건 ----
+
+def _result(csv_text: str):
+    meta = {"columns": parse_column_defs(HTML)}
+    return validate(read_csv(csv_text.encode()), Settings(), portal_meta=meta)
+
+
+def _rows(n: int, *, train: str = "3001", days: str = "매일") -> list[str]:
+    return [f"화물,{train},{days}"] * n
+
+
+def test_max_length_on_most_values_is_definition_issue() -> None:
+    # 실제 사례: 예약집계 '집계일자' 최대길이 5 로 정의, 값은 전부 '2023-01-01'(10자) → 정의를 고쳐야 함
+    result = _result("열차종별,열차번호,운행요일\n" + "\n".join(_rows(40, days="가" * 15)) + "\n")  # 최대 14자 정의
+    c003 = [i for i in result.issues if i.rule_code == "C003"]
+    assert len(c003) == 1  # 셀 40건이 아니라 컬럼 단위 1건
+    [issue] = c003
+    assert issue.row_index is None and issue.column_name == "운행요일"
+    assert issue.message.startswith("[컬럼 정의 수정 필요]") and "최대길이를 15 이상으로" in issue.message
+    [fix] = result.summary["spec_fixes"]
+    assert (fix["rule"], fix["field"], fix["current"], fix["suggested"], fix["kind"]) == (
+        "C003", "최대길이", "14", "15", "definition")
+    assert (fix["violations"], fix["checked"]) == (40, 40)
+
+
+def test_minority_violations_stay_cell_level() -> None:
+    result = _result("열차종별,열차번호,운행요일\n" + "\n".join(_rows(30) + ["화물,30011,매일"]) + "\n")
+    [c003] = [i for i in result.issues if i.rule_code == "C003"]
+    assert c003.row_index == 30 and c003.value == "30011"
+    assert result.summary["spec_fixes"] == []
+
+
+def test_numeric_definition_with_mostly_text_suggests_varchar() -> None:
+    rows = [f"화물,P{3000 + i},매일" for i in range(30)] + _rows(5)
+    result = _result("열차종별,열차번호,운행요일\n" + "\n".join(rows) + "\n")
+    [c002] = [i for i in result.issues if i.rule_code == "C002"]
+    assert c002.row_index is None and c002.severity == "error"
+    assert "가변문자형(VARCHAR), 최대길이 5" in c002.message
+    assert result.summary["spec_fixes"][0]["field"] == "데이터타입"
+
+
+def test_numeric_column_written_with_commas_is_format_issue() -> None:
+    rows = ['화물,"1,234",매일'] * 20 + _rows(5)
+    result = _result("열차종별,열차번호,운행요일\n" + "\n".join(rows) + "\n")
+    [c002] = [i for i in result.issues if i.rule_code == "C002"]
+    assert c002.message.startswith("[표기 형식 일괄 수정 필요]") and c002.severity == "warning"
+    assert result.summary["spec_fixes"][0]["kind"] == "format"
+
+
+def test_format_mask_on_most_values_suggests_actual_mask() -> None:
+    # 열차번호 표현방식 9999(정수 4자리)인데 대부분 5자리 → C003·C004 모두 컬럼 단위로 정의 수정 제안
+    rows = [f"화물,{30000 + i},매일" for i in range(20)] + _rows(3)
+    result = _result("열차종별,열차번호,운행요일\n" + "\n".join(rows) + "\n")
+    by_rule = Counter(i.rule_code for i in result.issues)
+    assert by_rule["C003"] == 1 and by_rule["C004"] == 1
+    [c004] = [i for i in result.issues if i.rule_code == "C004"]
+    assert "'99999' 로 수정" in c004.message
+    assert {f["field"] for f in result.summary["spec_fixes"]} == {"최대길이", "표현방식"}

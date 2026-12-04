@@ -1,9 +1,15 @@
 """컬럼 정의 규칙: 포털이 게시한 '데이터 항목(컬럼) 정보'와 실제 값 대조.
 
 포털 정의가 없는 데이터셋에서는 아무것도 하지 않는다.
+
+정의와 다른 값이 컬럼의 소수면 '데이터 오류'로 보고 셀마다 표시한다.
+컬럼 값의 과반(settings.spec_definition_ratio)이 정의와 다르면 데이터가 아니라 정의(또는 파일 전체의
+표기 형식)가 틀린 것으로 보고, 셀마다 표시하지 않고 컬럼 단위 이슈 1건과 수정 제안(ctx.spec_fixes)을 낸다.
+(예: '집계일자' 최대길이 5 로 정의 → 값 전부가 '2023-01-01'(10자) → 최대길이 10 으로 정의 수정)
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
@@ -17,9 +23,56 @@ _NUMERIC_PLAIN = re.compile(r"^[+-]?(\d+(\.\d+)?|\.\d+)$")
 _NUMERIC_COMMA = re.compile(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$")
 _DIGIT_MASK = re.compile(r"^[9.]+$")  # 9 = 숫자 한 자리, '.' = 소수점
 
+DEFINITION_TAG = "[컬럼 정의 수정 필요]"
+FORMAT_TAG = "[표기 형식 일괄 수정 필요]"
+COLUMN_WIDE_VARIANT = "column-wide"  # 컬럼 단위 이슈를 셀 이슈와 구분 (검토해제 지문에 포함)
+
 
 def _digits(value: str) -> int:
     return sum(ch.isdigit() for ch in value)
+
+
+def _is_number(v: str) -> bool:
+    return bool(_NUMERIC_PLAIN.match(v) or _NUMERIC_COMMA.match(v))
+
+
+def _pct(part: int, whole: int) -> str:
+    return f"{part / whole:.0%}" if whole else "0%"
+
+
+def _examples(values: list[str], limit: int = 3) -> str:
+    distinct = list(dict.fromkeys(v.strip() for v in values))[:limit]
+    return ", ".join(f"'{v}'" for v in distinct)
+
+
+def _shape(value: str) -> str:
+    """값의 형식 모양: 숫자 → 9, 영문 → A, 한글 → 가 (예: '2023-01-01' → '9999-99-99')."""
+    out = []
+    for ch in value.strip():
+        if ch.isdigit():
+            out.append("9")
+        elif "가" <= ch <= "힣":
+            out.append("가")
+        elif ch.isascii() and ch.isalpha():
+            out.append("A")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _column_wide(ctx: ValidationContext, violations: int, checked: int) -> bool:
+    """정의와 다른 값이 컬럼의 과반이면 데이터가 아니라 정의·형식의 문제로 본다."""
+    return checked > 0 and violations / checked >= ctx.settings.spec_definition_ratio
+
+
+def _record_fix(ctx: ValidationContext, rule: str, col: int, spec: ColumnSpec, *, kind: str, field: str,
+                current: str, suggested: str, violations: int, checked: int) -> None:
+    ctx.spec_fixes.append({
+        "rule": rule, "column": spec.name, "column_index": col,
+        "kind": kind,  # definition: 포털 컬럼 정의 수정 / format: 파일 표기 형식 일괄 수정
+        "field": field, "current": current, "suggested": suggested,
+        "violations": violations, "checked": checked,
+    })
 
 
 @register
@@ -46,7 +99,10 @@ class ColumnStructureRule(Rule):
 class SpecDataTypeRule(Rule):
     code = "C002"
     title = "정의된 데이터타입 불일치"
-    description = "포털에 숫자형(NUMERIC)으로 정의된 컬럼에 숫자가 아닌 값이 있는지 확인합니다."
+    description = (
+        "포털에 숫자형(NUMERIC)으로 정의된 컬럼에 숫자가 아닌 값이 있는지 확인합니다. "
+        "컬럼 값의 과반이 숫자가 아니면 정의(또는 파일 표기 형식)를 고칠 문제로 보고 컬럼 단위로 1건만 표시합니다."
+    )
     severity = Severity.ERROR
     category = "value"
 
@@ -54,19 +110,72 @@ class SpecDataTypeRule(Rule):
         for i, spec in ctx.column_specs.by_index.items():
             if spec.data_type != SpecType.NUMERIC:
                 continue
-            for r, raw in enumerate(ctx.table.column_values(i)):
+            values = ctx.table.column_values(i)
+            text: list[tuple[int, str]] = []
+            comma: list[tuple[int, str]] = []
+            missing: list[tuple[int, str]] = []
+            checked = 0
+            for r, raw in enumerate(values):
                 v = raw.strip()
-                if not v or _NUMERIC_PLAIN.match(v):
+                if not v:
+                    continue
+                checked += 1
+                if _NUMERIC_PLAIN.match(v):
                     continue
                 if _NUMERIC_COMMA.match(v):
-                    yield self.issue(f"'{spec.name}' 은(는) 숫자형(NUMERIC)인데 천단위 쉼표가 들어 있습니다.",
-                                     row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING)
+                    comma.append((r, raw))
                 elif is_missing_token(v):
-                    yield self.issue(f"'{spec.name}' 은(는) 숫자형(NUMERIC)인데 결측을 '{v}' 로 표기했습니다.",
-                                     row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING)
+                    missing.append((r, raw))
                 else:
-                    yield self.issue(f"'{spec.name}' 은(는) 포털에 숫자형(NUMERIC)으로 정의돼 있는데 숫자가 아닙니다.",
-                                     row=r, col=i, ctx=ctx, value=raw)
+                    text.append((r, raw))
+
+            if _column_wide(ctx, len(text) + len(comma) + len(missing), checked):
+                yield self._column_issue(ctx, i, spec, values, text, comma, missing, checked)
+                continue
+            for r, raw in comma:
+                yield self.issue(f"'{spec.name}' 은(는) 숫자형(NUMERIC)인데 천단위 쉼표가 들어 있습니다.",
+                                 row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING)
+            for r, raw in missing:
+                yield self.issue(f"'{spec.name}' 은(는) 숫자형(NUMERIC)인데 결측을 '{raw.strip()}' 로 표기했습니다.",
+                                 row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING)
+            for r, raw in text:
+                yield self.issue(f"'{spec.name}' 은(는) 포털에 숫자형(NUMERIC)으로 정의돼 있는데 숫자가 아닙니다.",
+                                 row=r, col=i, ctx=ctx, value=raw)
+
+    def _column_issue(self, ctx: ValidationContext, i: int, spec: ColumnSpec, values: list[str],
+                      text: list[tuple[int, str]], comma: list[tuple[int, str]],
+                      missing: list[tuple[int, str]], checked: int) -> IssueRecord:
+        kind, found = max((("text", text), ("comma", comma), ("missing", missing)), key=lambda kv: len(kv[1]))
+        n = len(found)
+        examples = _examples([raw for _, raw in found])
+        share = f"값의 {_pct(n, checked)}({n:,}/{checked:,}건)"
+        if kind == "text":
+            longest = max(len(v.strip()) for v in values if v.strip())
+            suggested = f"가변문자형(VARCHAR), 최대길이 {longest}"
+            _record_fix(ctx, self.code, i, spec, kind="definition", field="데이터타입",
+                        current=spec.data_type_label or "숫자형(NUMERIC)", suggested=suggested,
+                        violations=n, checked=checked)
+            return self.issue(
+                f"{DEFINITION_TAG} '{spec.name}' 은(는) 숫자형(NUMERIC)으로 정의돼 있지만 {share}가 숫자가 아닙니다 "
+                f"(예: {examples}). 데이터가 아니라 정의가 실제 값과 맞지 않는 것으로 보여요 — "
+                f"데이터타입을 '{suggested}' 로 수정하는 것을 권장합니다.",
+                col=i, ctx=ctx, value=examples, variant=COLUMN_WIDE_VARIANT,
+            )
+        if kind == "comma":
+            _record_fix(ctx, self.code, i, spec, kind="format", field="표기 형식", current="천단위 쉼표 (예: 1,234)",
+                        suggested="쉼표 없는 숫자 (예: 1234)", violations=n, checked=checked)
+            return self.issue(
+                f"{FORMAT_TAG} '{spec.name}' 은(는) {share}가 천단위 쉼표 표기입니다 (예: {examples}). "
+                "숫자형(NUMERIC) 정의에 맞게 쉼표를 뺀 숫자로 파일을 일괄 변환하는 것을 권장합니다.",
+                col=i, ctx=ctx, value=examples, severity=Severity.WARNING, variant=COLUMN_WIDE_VARIANT,
+            )
+        _record_fix(ctx, self.code, i, spec, kind="format", field="결측 표기", current=examples,
+                    suggested="빈칸", violations=n, checked=checked)
+        return self.issue(
+            f"{FORMAT_TAG} '{spec.name}' 은(는) {share}가 결측 표기({examples})입니다. "
+            "숫자형(NUMERIC) 컬럼의 결측은 빈칸으로 일괄 변경하는 것을 권장합니다.",
+            col=i, ctx=ctx, value=examples, severity=Severity.WARNING, variant=COLUMN_WIDE_VARIANT,
+        )
 
 
 @register
@@ -75,7 +184,8 @@ class SpecMaxLengthRule(Rule):
     title = "정의된 최대길이 초과"
     description = (
         "포털에 정의된 최대길이를 넘는 값을 찾습니다. "
-        "문자형은 글자 수, 숫자형은 자릿수(부호·소수점·쉼표 제외)로 셉니다."
+        "문자형은 글자 수, 숫자형은 자릿수(부호·소수점·쉼표 제외)로 셉니다. "
+        "컬럼 값의 과반이 넘으면 정의를 고칠 문제로 보고 컬럼 단위로 1건만 표시합니다(실제 최대 길이로 수정 제안)."
     )
     severity = Severity.ERROR
     category = "value"
@@ -85,17 +195,37 @@ class SpecMaxLengthRule(Rule):
             if not spec.max_length or spec.data_type == SpecType.OTHER:
                 continue
             numeric = spec.data_type == SpecType.NUMERIC
+            unit = "자리" if numeric else "자"
+            sizes: list[int] = []
+            over: list[tuple[int, str, int]] = []
             for r, raw in enumerate(ctx.table.column_values(i)):
                 v = raw.strip()
-                if not v or (numeric and not (_NUMERIC_PLAIN.match(v) or _NUMERIC_COMMA.match(v))):
+                if not v or (numeric and not _is_number(v)):
                     continue  # 숫자가 아닌 값은 C002 에서 처리
                 size = _digits(v) if numeric else len(v)
+                sizes.append(size)
                 if size > spec.max_length:
-                    unit = "자리" if numeric else "자"
-                    yield self.issue(
-                        f"'{spec.name}' 의 최대길이는 {spec.max_length}{unit}인데 이 값은 {size}{unit}입니다.",
-                        row=r, col=i, ctx=ctx, value=raw,
-                    )
+                    over.append((r, raw, size))
+
+            if _column_wide(ctx, len(over), len(sizes)):
+                longest = max(sizes)
+                share = f"값의 {_pct(len(over), len(sizes))}({len(over):,}/{len(sizes):,}건)"
+                _record_fix(ctx, self.code, i, spec, kind="definition", field="최대길이",
+                            current=str(spec.max_length), suggested=str(longest),
+                            violations=len(over), checked=len(sizes))
+                examples = _examples([raw for _, raw, _ in over])
+                yield self.issue(
+                    f"{DEFINITION_TAG} '{spec.name}' 의 최대길이는 {spec.max_length}{unit}로 정의돼 있지만 {share}가 "
+                    f"이보다 깁니다 (실제 최대 {longest}{unit}, 예: {examples}). 데이터가 아니라 정의가 실제 값과 "
+                    f"맞지 않는 것으로 보여요 — 최대길이를 {longest} 이상으로 수정하는 것을 권장합니다.",
+                    col=i, ctx=ctx, value=examples, variant=COLUMN_WIDE_VARIANT,
+                )
+                continue
+            for r, raw, size in over:
+                yield self.issue(
+                    f"'{spec.name}' 의 최대길이는 {spec.max_length}{unit}인데 이 값은 {size}{unit}입니다.",
+                    row=r, col=i, ctx=ctx, value=raw,
+                )
 
 
 @register
@@ -105,7 +235,9 @@ class SpecFormatRule(Rule):
     description = (
         "포털에 정의된 표현방식과 값의 형식을 비교합니다. '9' 마스크는 자릿수 상한으로 봅니다 "
         "(예: '9999999' = 정수 최대 7자리, '999.999' = 정수 3자리·소수 3자리까지, 소수점이 없으면 정수만). "
-        "YYYY 는 4자리 연도, MM 은 01~12 월입니다. 그 밖의 설명형 표현방식은 검사하지 않습니다."
+        "YYYY 는 4자리 연도, MM 은 01~12 월입니다. 그 밖의 설명형 표현방식은 검사하지 않습니다. "
+        "컬럼 값의 과반이 맞지 않으면 표현방식을 고칠 문제로 보고 "
+        "컬럼 단위로 1건만 표시합니다(실제 값 형식으로 수정 제안)."
     )
     severity = Severity.WARNING
     category = "value"
@@ -116,23 +248,44 @@ class SpecFormatRule(Rule):
             if matcher is None:
                 continue
             numeric = spec.data_type == SpecType.NUMERIC
+            checked: list[str] = []
+            bad: list[tuple[int, str]] = []
             for r, raw in enumerate(ctx.table.column_values(i)):
                 v = raw.strip()
                 if not v or is_missing_token(v):
                     continue
-                if numeric and not (_NUMERIC_PLAIN.match(v) or _NUMERIC_COMMA.match(v)):
+                if numeric and not _is_number(v):
                     continue  # 숫자형인데 숫자가 아닌 값은 C002 에서 한 번만 표시
+                checked.append(v)
                 if not matcher.check(v):
-                    yield self.issue(
-                        f"'{spec.name}' 의 표현방식은 '{spec.format}'({matcher.label}) 인데 이 값은 맞지 않습니다.",
-                        row=r, col=i, ctx=ctx, value=raw,
-                    )
+                    bad.append((r, raw))
+
+            if _column_wide(ctx, len(bad), len(checked)):
+                suggested = _suggest_format(matcher, checked, [raw for _, raw in bad])
+                share = f"값의 {_pct(len(bad), len(checked))}({len(bad):,}/{len(checked):,}건)"
+                _record_fix(ctx, self.code, i, spec, kind="definition", field="표현방식",
+                            current=spec.format or "", suggested=suggested,
+                            violations=len(bad), checked=len(checked))
+                examples = _examples([raw for _, raw in bad])
+                yield self.issue(
+                    f"{DEFINITION_TAG} '{spec.name}' 의 표현방식은 '{spec.format}'({matcher.label})로 정의돼 있지만 "
+                    f"{share}가 맞지 않습니다 (예: {examples}). 데이터가 아니라 정의가 실제 값과 맞지 않는 것으로 "
+                    f"보여요 — 표현방식을 '{suggested}' 로 수정하는 것을 권장합니다.",
+                    col=i, ctx=ctx, value=examples, variant=COLUMN_WIDE_VARIANT,
+                )
+                continue
+            for r, raw in bad:
+                yield self.issue(
+                    f"'{spec.name}' 의 표현방식은 '{spec.format}'({matcher.label}) 인데 이 값은 맞지 않습니다.",
+                    row=r, col=i, ctx=ctx, value=raw,
+                )
 
 
 @dataclass(frozen=True)
 class _FormatMatcher:
     check: Callable[[str], bool]
     label: str  # 사람이 읽는 설명 (예: '정수 최대 7자리')
+    digit_mask: bool = False
 
 
 def _digit_mask_limits(alternatives: list[str]) -> tuple[int, int]:
@@ -161,5 +314,16 @@ def _format_matcher(spec: ColumnSpec) -> _FormatMatcher | None:
             return bool(m) and len(m.group(1)) <= max_int and len(m.group(2) or "") <= max_frac
 
         label = f"정수 최대 {max_int}자리" + (f", 소수 {max_frac}자리까지" if max_frac else ", 소수 불가")
-        return _FormatMatcher(check, label)
+        return _FormatMatcher(check, label, digit_mask=True)
     return None  # 설명형 표현방식(예: 'WGS84 좌표계…')은 기계적으로 검사하지 않음
+
+
+def _suggest_format(matcher: _FormatMatcher, values: list[str], bad: list[str]) -> str:
+    """실제 값에 맞는 표현방식 제안. 숫자 마스크면 실제 최대 자릿수, 그 밖에는 가장 흔한 값 모양."""
+    if matcher.digit_mask:
+        max_int = max_frac = 0
+        for v in values:
+            int_part, _, frac_part = v.replace(",", "").lstrip("+-").partition(".")
+            max_int, max_frac = max(max_int, len(int_part)), max(max_frac, len(frac_part))
+        return "9" * max(max_int, 1) + ("." + "9" * max_frac if max_frac else "")
+    return Counter(_shape(v) for v in bad).most_common(1)[0][0]

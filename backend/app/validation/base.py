@@ -38,6 +38,8 @@ class ValidationContext:
     table: Table
     settings: Settings
     portal_meta: dict[str, Any] = field(default_factory=dict)
+    # 규칙이 제안하는 컬럼 정의·표기 형식 수정안 (검증 결과 summary['spec_fixes'] 로 저장)
+    spec_fixes: list[dict[str, Any]] = field(default_factory=list)
 
     @cached_property
     def profiles(self) -> list[ColumnProfile]:

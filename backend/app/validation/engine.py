@@ -49,6 +49,7 @@ def validate(table: Table, settings: Settings, portal_meta: dict[str, Any] | Non
         "by_rule": dict(by_rule),
         "truncated": truncated,
         "rule_errors": rule_errors,
+        "spec_fixes": ctx.spec_fixes,  # 컬럼 정의·표기 형식 수정 제안 (C002~C004)
         "columns": [
             {"index": p.index, "name": p.name, "type": p.inferred_type.value,
              "fill_ratio": round(p.fill_ratio, 4), "dominant_ratio": round(p.dominant_ratio, 4)}

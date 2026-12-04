@@ -253,6 +253,10 @@ input[type="search"].input { width: 240px; }
 
 .file-alerts { display: flex; flex-direction: column; gap: 6px; }
 .alert { background: var(--surface); border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 10px 14px; }
+.spec-fixes h3 { margin: 4px 0 0; }
+.spec-fixes p { margin: 0 0 2px; }
+.alert-button { text-align: left; font: inherit; color: inherit; cursor: pointer; line-height: 1.5; }
+.alert-button:hover { border-color: var(--primary); }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 .grid-card { padding: 8px; }

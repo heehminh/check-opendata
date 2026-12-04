@@ -219,6 +219,14 @@ function VersionWorkspace({
   const upload = useUpload(dataset.id);
 
   const index = useMemo(() => buildIssueIndex(issuesData?.issues ?? []), [issuesData]);
+  /** 포털 컬럼 정의 규칙(C…)의 컬럼 단위 이슈 = 데이터가 아니라 정의·표기 형식을 고쳐야 하는 경우 */
+  const definitionIssues = useMemo(
+    () =>
+      (issuesData?.issues ?? []).filter(
+        (i) => i.rule_code.startsWith("C") && i.row_index === null && i.column_index !== null && !i.dismissed,
+      ),
+    [issuesData],
+  );
   const changedCells = useMemo(
     () => (showDiff && diff ? new Set(diff.changes.map((c) => cellKey(c.row, c.col))) : undefined),
     [diff, showDiff],
@@ -465,6 +473,28 @@ function VersionWorkspace({
             <div key={i.id} className={`alert sev-border-${i.severity}`}>
               <strong>[{i.rule_code}]</strong> {i.message}
             </div>
+          ))}
+        </section>
+      )}
+
+      {definitionIssues.length > 0 && (
+        <section className="file-alerts spec-fixes">
+          <h3>
+            컬럼 정의·형식 수정 필요 <span className="muted small">{definitionIssues.length}개 컬럼</span>
+          </h3>
+          <p className="muted small">
+            컬럼 값의 대부분이 포털 정의와 달라서, 데이터가 아니라 정의(또는 파일 전체의 표기 형식)를 고쳐야 하는
+            경우예요. 셀마다 표시하지 않고 컬럼별로 한 건씩 모았습니다.
+          </p>
+          {definitionIssues.map((i) => (
+            <button
+              key={i.id}
+              className={`alert alert-button sev-border-${i.severity}`}
+              onClick={() => gridRef.current?.focusCell(null, i.column_index)}
+              title="표에서 이 컬럼으로 이동"
+            >
+              <strong>[{i.rule_code}]</strong> {i.message}
+            </button>
           ))}
         </section>
       )}

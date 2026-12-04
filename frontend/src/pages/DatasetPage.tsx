@@ -24,6 +24,16 @@ import { type NoteTarget, NotesCard } from "@/features/notes/NotesCard";
 import { displayRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { rememberViewed } from "@/lib/navMemory";
 
+/** 화면을 벗어나지 않고 파일 내려받기 */
+function downloadFile(url: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
 export function DatasetPage() {
   const id = Number(useParams().id);
   const { data: dataset, error } = useDataset(id);
@@ -194,7 +204,7 @@ function VersionWorkspace({
   const [offset, setOffset] = useState(() => (initialFocus ? chunkStart(initialFocus.row) : 0));
   // 구간을 바꾼 뒤 새 표를 처음 그릴 때 스크롤할 위치
   const [gridFocus, setGridFocus] = useState(initialFocus);
-  const { data: table, isLoading: tableLoading } = useTable(version.id, offset);
+  const { data: table, isLoading: tableLoading, error: tableError } = useTable(version.id, offset);
   const { data: issuesData } = useIssues(version.id);
   const [showDiff, setShowDiff] = useState(version.kind === "revision");
   const { data: diff } = useDiff(version.id, showDiff && version.parent_id !== null);
@@ -329,6 +339,8 @@ function VersionWorkspace({
         onSuccess: (v) => {
           resetEdits();
           setEditMode(false);
+          // 서버가 파일을 보관하지 않으면 수정본은 서버를 끄면 사라지므로 바로 내려받는다
+          if (v.content_kept === false) downloadFile(api.exportCsvUrl(v.id, csvEncoding));
           onSelectVersion(v.id);
         },
       },
@@ -502,6 +514,7 @@ function VersionWorkspace({
       <section className="workspace">
         <div className="card grid-card">
           {tableLoading && <p className="muted">표를 불러오는 중…</p>}
+          {tableError && <p className="error-text">{tableError.message}</p>}
           {table && (
             <>
               {table.total > TABLE_CHUNK && (

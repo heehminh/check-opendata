@@ -12,10 +12,11 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.db.models import Dataset, DatasetVersion, Job, JobKind, JobStatus
 from app.db.session import session_scope
 from app.services import catalog_service, review_service
-from app.services.version_service import run_validation
+from app.services.version_service import load_table, run_validation
 from app.sources import create_source
 from app.sources.base import DataSource, SourceFileUnavailable
 
@@ -73,13 +74,15 @@ def _run(job_id: int, kind: JobKind, source_name: str) -> None:
             with session_scope() as db:
                 stats["sync"] = catalog_service.sync_catalog(db, source).as_dict()
             _update(job_id, stats=dict(stats))
-        if kind in (JobKind.REVIEW, JobKind.FULL, JobKind.REFRESH):
+        # 파일을 보관하지 않으면 '전체 재검증'도 어차피 다시 받아야 하므로, 바뀐 파일까지 반영하는 재수집으로 처리
+        refetch_all = kind == JobKind.REFRESH or (kind == JobKind.REVALIDATE and not get_settings().store_files)
+        if kind in (JobKind.REVIEW, JobKind.FULL) or refetch_all:
             stats["review"] = _review_all(
                 job_id, source, lambda s: _update(job_id, stats={**stats, "review": s}),
-                include_all=kind == JobKind.REFRESH,
+                include_all=refetch_all,
             )
-        if kind == JobKind.REVALIDATE:
-            stats["revalidate"] = _revalidate_all(job_id, source.name)
+        elif kind == JobKind.REVALIDATE:
+            stats["revalidate"] = _revalidate_all(job_id, source)
         _update(job_id, status=JobStatus.SUCCESS, finished_at=datetime.now(UTC), message="완료", stats=stats)
     except Exception as exc:
         log.exception("작업 #%s 실패", job_id)
@@ -115,12 +118,12 @@ def _review_all(
     return result
 
 
-def _revalidate_all(job_id: int, source_name: str) -> dict[str, int]:
+def _revalidate_all(job_id: int, source: DataSource) -> dict[str, int]:
     with session_scope() as db:
         targets = list(
             db.scalars(
                 select(Dataset.current_version_id)
-                .where(Dataset.source == source_name, Dataset.current_version_id.is_not(None))
+                .where(Dataset.source == source.name, Dataset.current_version_id.is_not(None))
                 .order_by(Dataset.id)
             )
         )
@@ -131,7 +134,7 @@ def _revalidate_all(job_id: int, source_name: str) -> dict[str, int]:
             with session_scope() as db:
                 version = db.get(DatasetVersion, version_id)
                 assert version is not None
-                run_validation(db, version)
+                run_validation(db, version, load_table(version, source))
             result["done"] += 1
         except Exception:
             log.exception("버전 %s 재검증 실패", version_id)

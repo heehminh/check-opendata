@@ -3,6 +3,8 @@ from typing import Annotated, Any, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.core.config import get_settings
+
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -35,6 +37,8 @@ class VersionOut(ORMModel):
     remote_updated_at: datetime | None
     created_at: datetime
     latest_run: RunSummary | None = None
+    # 서버가 파일을 보관하는지. False 면 수정본을 바로 내려받아야 한다 (settings.store_files)
+    content_kept: bool = Field(default_factory=lambda: get_settings().store_files)
 
 
 class DatasetListItem(ORMModel):

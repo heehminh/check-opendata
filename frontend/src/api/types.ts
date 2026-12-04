@@ -45,6 +45,7 @@ export interface Version {
   remote_updated_at: string | null;
   created_at: string;
   latest_run: RunSummary | null;
+  content_kept?: boolean; // false 면 서버가 파일을 보관하지 않음
 }
 
 export interface DatasetListItem {

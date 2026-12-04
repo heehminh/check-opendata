@@ -25,6 +25,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-opendata}:${POSTGRES_PASSWORD:-opendata}@db:5432/${POSTGRES_DB:-opendata}
       STORAGE_DIR: /data/files
+      STORE_FILES: ${STORE_FILES:-false}  # true 면 원본·수정본 파일을 보관 (README '파일 보관 설정')
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
       SCHEDULE_CRON: ${SCHEDULE_CRON:-0 3 * * *}
     volumes:

@@ -11,6 +11,11 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://opendata:opendata@localhost:5432/opendata"
     storage_dir: Path = Path("./data/files")
+    # 내려받은 원본·수정본을 파일로 보관할지. 기본은 보관하지 않음(PC 에 데이터 파일을 남기지 않음):
+    # 원본은 볼 때 포털에서 다시 받아 메모리에서만 쓰고, 수정본은 서버가 켜져 있는 동안만 메모리에 둔다.
+    # 파일을 보관해도 되는 서버에서는 STORE_FILES=true (이전 버전 보기·비교, 수정본 보관 가능)
+    store_files: bool = False
+    table_cache_mb: int = 200  # 메모리에 두는 표의 원본 크기 합 한도 (수정본은 한도와 별도로 유지)
 
     # 수집기
     http_timeout_seconds: float = 30.0

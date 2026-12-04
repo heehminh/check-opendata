@@ -13,6 +13,7 @@ from app.db.models import Dataset, Note, ReviewStatus, ValidationRun, VersionKin
 from app.parsing import PARSERS, parse_file
 from app.services.version_service import create_version, run_validation
 from app.sources.base import DataSource, SourceFileUnavailable
+from app.storage import get_storage
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,8 @@ def review_dataset(db: Session, dataset: Dataset, source: DataSource) -> Validat
     digest = hashlib.sha256(downloaded.content).hexdigest()
     if current is not None and current.sha256 == digest:
         version = current
+        if get_settings().store_files:  # 저장소에서 파일이 없어졌을 수 있으니 다시 채운다 (같으면 아무것도 안 함)
+            get_storage().put(downloaded.content, PurePath(version.storage_key).suffix)
         version.remote_updated_at = downloaded.remote_updated_at or version.remote_updated_at
     else:
         version = create_version(

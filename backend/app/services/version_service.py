@@ -13,21 +13,46 @@ from app.parsing import parse_file
 from app.parsing.csv_io import write_csv
 from app.parsing.table import Table
 from app.services import dismissal_service
-from app.storage import get_storage
+from app.services.content import TableCache, resolve_table
+from app.sources import create_source
+from app.sources.base import DataSource
+from app.storage import get_storage, storage_key_for
 from app.validation.engine import validate
 
 ISSUE_INSERT_BATCH = 2000
+EPHEMERAL_REVISION_NOTE = "서버에 보관하지 않는 수정본입니다. 서버를 끄면 사라지니 바로 내려받으세요."
 
 
-@lru_cache(maxsize=32)
-def _load_table_cached(storage_key: str, ext: str) -> Table:
-    return parse_file(ext, get_storage().get(storage_key))
+@lru_cache
+def table_cache() -> TableCache:
+    return TableCache(get_settings().table_cache_mb * 1024 * 1024)
 
 
-def load_table(version: DatasetVersion) -> Table:
-    """버전의 파일을 Table 로. 캐시된 객체를 공유하므로 수정이 필요하면 .copy() 할 것."""
-    ext = PurePath(version.storage_key).suffix.lstrip(".") or "csv"
-    return _load_table_cached(version.storage_key, ext)
+def load_table(version: DatasetVersion, source: DataSource | None = None) -> Table:
+    """버전의 파일을 Table 로. 캐시된 객체를 공유하므로 수정이 필요하면 .copy() 할 것.
+
+    파일이 저장소에 없으면 원본은 포털에서 다시 받는다. 여러 건을 처리할 때는 source 를 넘겨 재사용한다.
+    내용을 알 수 없으면 FileContentUnavailable.
+    """
+
+    def fetch() -> bytes:
+        src = source or create_source(version.dataset.source)
+        try:
+            return src.download(version.dataset.external_id).content
+        finally:
+            if source is None:
+                src.close()
+
+    return resolve_table(
+        sha256=version.sha256,
+        kind=version.kind,
+        storage_key=version.storage_key,
+        ext=PurePath(version.storage_key).suffix.lstrip(".") or "csv",
+        storage=get_storage(),
+        cache=table_cache(),
+        store_files=get_settings().store_files,
+        fetch=fetch,
+    )
 
 
 def create_version(
@@ -43,7 +68,12 @@ def create_version(
     remote_updated_at: datetime | None = None,
 ) -> DatasetVersion:
     suffix = PurePath(file_name).suffix.lower() or ".csv"
-    key, digest = get_storage().put(content, suffix)
+    key, digest = storage_key_for(content, suffix)
+    if get_settings().store_files:
+        get_storage().put(content, suffix)
+    elif kind == VersionKind.REVISION:
+        # 포털에서 다시 받을 수 없으므로 서버가 켜져 있는 동안 메모리에 둔다 (디스크에는 쓰지 않음)
+        table_cache().put(digest, parse_file(suffix.lstrip("."), content), len(content), pinned=True)
     version = DatasetVersion(
         dataset_id=dataset.id,
         kind=kind,
@@ -74,6 +104,8 @@ def create_revision_from_table(
         content = write_csv(table, "utf-8")
     stem = PurePath(base.file_name).stem
     file_name = f"{stem}_수정본.csv"
+    if not get_settings().store_files:
+        note = f"{note} · {EPHEMERAL_REVISION_NOTE}" if note else EPHEMERAL_REVISION_NOTE
     return create_version(
         db, base.dataset, content=content, file_name=file_name, kind=VersionKind.REVISION,
         table=table, parent=base, note=note,

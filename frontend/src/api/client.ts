@@ -19,7 +19,7 @@ import type {
 } from "./types";
 
 /** 표를 한 번에 받는 최대 행 수. 이보다 긴 파일은 구간으로 나눠 받는다 (브라우저 메모리 보호) */
-export const TABLE_CHUNK = 300_000;
+export const TABLE_CHUNK = 50_000;
 
 export class ApiError extends Error {
   constructor(

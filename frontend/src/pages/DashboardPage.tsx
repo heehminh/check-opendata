@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useDatasets, useSummary } from "@/api/hooks";
 import type { DatasetQuery, ReviewStatus } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
+import { Icon } from "@/components/Icon";
 import { JobPanel } from "@/components/JobPanel";
 import { ManualCheck } from "@/components/ManualCheck";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
@@ -36,6 +37,7 @@ export function DashboardPage() {
 
   return (
     <div className="page">
+      <h1 className="sr-only">공공데이터 정합성 검토 대시보드</h1>
       <SummaryCards activeStatus={status} onSelect={(s) => update({ status: s === status ? undefined : s })} />
       <JobPanel />
       <DatasetTable query={query} onChange={update} />
@@ -118,6 +120,7 @@ function DatasetTable({
             <input
               className="input"
               type="search"
+              aria-label="데이터명·분류·ID 검색"
               placeholder="데이터명·분류·ID 검색"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -152,12 +155,17 @@ function DatasetTable({
           </select>
           {query.status && (
             <button className="btn ghost" onClick={() => onChange({ status: undefined })}>
-              상태 필터 해제: {STATUS_LABEL[query.status[0]]} ✕
+              상태 필터 해제: {STATUS_LABEL[query.status[0]]}
+              <Icon name="close" />
             </button>
           )}
         </div>
       </div>
-      {error && <p className="error-text">{error.message}</p>}
+      {error && (
+        <p className="error-text" role="alert">
+          {error.message}
+        </p>
+      )}
       <div className={`table-wrap ${isFetching ? "loading" : ""}`}>
         <table className="table">
           <thead>

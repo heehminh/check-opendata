@@ -27,7 +27,8 @@ export function IssueCounts({ run }: { run: RunSummary | null }) {
     <span className="issue-counts">
       {items.map(([sev, n]) => (
         <span key={sev} className={`count sev-text-${sev} ${n === 0 ? "zero" : ""}`} title={SEVERITY_LABEL[sev]}>
-          <i className={`dot dot-${sev}`} />
+          <i className={`dot dot-${sev}`} aria-hidden="true" />
+          <span className="sr-only">{SEVERITY_LABEL[sev]} </span>
           {n.toLocaleString("ko-KR")}
         </span>
       ))}

@@ -70,6 +70,7 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
         <textarea
           className="input"
           rows={3}
+          aria-label="메모 내용"
           placeholder="이상하다고 생각한 점, 확인할 내용 등을 적어 두세요"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -83,7 +84,11 @@ export function NotesCard({ datasetId, versionId, target, onClearTarget, onGo }:
             {create.isPending ? "저장 중…" : "메모 남기기"}
           </button>
         </div>
-        {create.error && <p className="error-text small">{create.error.message}</p>}
+        {create.error && (
+          <p className="error-text small" role="alert">
+            {create.error.message}
+          </p>
+        )}
       </div>
       {notes && notes.length === 0 && <p className="empty">아직 메모가 없습니다.</p>}
       {notes && notes.length > 0 && (

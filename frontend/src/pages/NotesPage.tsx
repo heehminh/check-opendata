@@ -14,6 +14,7 @@ export function NotesPage() {
 
   return (
     <div className="page">
+      <h1 className="sr-only">메모</h1>
       <section className="card">
         <div className="card-head">
           <h2>
@@ -29,13 +30,18 @@ export function NotesPage() {
             <input
               className="input"
               type="search"
+              aria-label="메모·데이터명·컬럼 검색"
               placeholder="메모·데이터명·컬럼 검색"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </form>
         </div>
-        {error && <p className="error-text">{error.message}</p>}
+        {error && (
+          <p className="error-text" role="alert">
+            {error.message}
+          </p>
+        )}
         <div className={`table-wrap ${isFetching ? "loading" : ""}`}>
           <table className="table">
             <thead>

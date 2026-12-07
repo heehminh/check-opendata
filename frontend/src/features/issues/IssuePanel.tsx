@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import { useDismiss, useRules } from "@/api/hooks";
 import type { Issue, IssuesResponse, Severity } from "@/api/types";
+import { Icon } from "@/components/Icon";
 import { displayRow } from "@/lib/format";
 import { SEVERITY_LABEL, SEVERITY_RANK } from "@/lib/labels";
 
@@ -30,6 +31,9 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
   const [rule, setRule] = useState<string>("");
   const [showDismissed, setShowDismissed] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  // 검토해제 사유를 입력받는 중인 이슈 (null 이면 입력 창을 닫아 둠)
+  const [pending, setPending] = useState<number[] | null>(null);
+  const [reason, setReason] = useState("");
   const dismiss = useDismiss(datasetId);
 
   const issues = data?.issues ?? [];
@@ -82,25 +86,28 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
     setLimit(PAGE);
   };
 
+  /** 검토해제는 사유를 받는 입력 창을 연다. 해제 취소는 바로 처리 */
   const setDismissed = (ids: number[], value: boolean) => {
-    let reason: string | undefined;
-    if (value) {
-      const input = window.prompt(
-        ids.length > 1
-          ? `${ids.length.toLocaleString("ko-KR")}건을 '문제 아님'으로 검토해제합니다. 사유를 입력하세요 (선택).`
-          : "'문제 아님'으로 검토해제합니다. 사유를 입력하세요 (선택).",
-        "",
-      );
-      if (input === null) return; // 취소
-      reason = input.trim() || undefined;
+    if (!value) {
+      dismiss.mutate({ ids, dismiss: false });
+      return;
     }
-    dismiss.mutate({ ids, dismiss: value, reason });
+    setReason("");
+    setPending(ids);
+  };
+
+  const confirmDismiss = () => {
+    if (!pending) return;
+    dismiss.mutate(
+      { ids: pending, dismiss: true, reason: reason.trim() || undefined },
+      { onSuccess: () => setPending(null) },
+    );
   };
 
   const truncated = data?.run?.summary.truncated ?? {};
 
   return (
-    <aside className="issue-panel">
+    <aside className="issue-panel" aria-label="정합성 의심 항목">
       <div className="issue-head">
         {focus && focused && (
           <div className="focus-banner">
@@ -112,66 +119,108 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
               )}
             </span>
             <button className="btn ghost small-btn" onClick={onClearFocus}>
-              전체 보기 ✕
+              전체 보기
+              <Icon name="close" />
             </button>
           </div>
         )}
         {!focus && (
-        <>
-        <div className="sev-toggles" role="group" aria-label="심각도 필터">
-          {SEVERITIES.map((s) => (
-            <button
-              key={s}
-              className={`chip sev-${s} ${severities.has(s) ? "on" : ""}`}
-              onClick={() => toggle(s)}
-              aria-pressed={severities.has(s)}
-            >
-              {SEVERITY_LABEL[s]} {counts[s].toLocaleString("ko-KR")}
-            </button>
-          ))}
-        </div>
-        <select
-          className="input"
-          value={rule}
-          onChange={(e) => {
-            setRule(e.target.value);
-            setLimit(PAGE);
-          }}
-          aria-label="규칙 필터"
-        >
-          <option value="">모든 규칙 ({active.length.toLocaleString("ko-KR")})</option>
-          {byRule.map(([code, count]) => (
-            <option key={code} value={code}>
-              {code} {ruleTitle.get(code) ?? ""} ({count.toLocaleString("ko-KR")})
-            </option>
-          ))}
-        </select>
-        <div className="panel-tools">
-          <label className="check small">
-            <input
-              type="checkbox"
-              checked={showDismissed}
+          <>
+            <div className="sev-toggles" role="group" aria-label="심각도 필터">
+              {SEVERITIES.map((s) => (
+                <button
+                  key={s}
+                  className={`chip sev-${s} ${severities.has(s) ? "on" : ""}`}
+                  onClick={() => toggle(s)}
+                  aria-pressed={severities.has(s)}
+                >
+                  {SEVERITY_LABEL[s]} {counts[s].toLocaleString("ko-KR")}
+                </button>
+              ))}
+            </div>
+            <select
+              className="input"
+              value={rule}
               onChange={(e) => {
-                setShowDismissed(e.target.checked);
+                setRule(e.target.value);
                 setLimit(PAGE);
               }}
-            />
-            검토해제한 항목 보기 ({dismissedCount.toLocaleString("ko-KR")})
-          </label>
-          {filtered.length > 0 && (
-            <button
-              className="btn ghost small-btn"
-              disabled={dismiss.isPending}
-              onClick={() => setDismissed(filtered.map((i) => i.id), !showDismissed)}
-              title="현재 필터에 보이는 항목 전체에 적용"
+              aria-label="규칙 필터"
             >
-              {showDismissed ? "보이는 항목 모두 해제 취소" : `보이는 ${filtered.length.toLocaleString("ko-KR")}건 모두 검토해제`}
-            </button>
-          )}
-        </div>
-        </>
+              <option value="">모든 규칙 ({active.length.toLocaleString("ko-KR")})</option>
+              {byRule.map(([code, count]) => (
+                <option key={code} value={code}>
+                  {code} {ruleTitle.get(code) ?? ""} ({count.toLocaleString("ko-KR")})
+                </option>
+              ))}
+            </select>
+            <div className="panel-tools">
+              <label className="check small">
+                <input
+                  type="checkbox"
+                  checked={showDismissed}
+                  onChange={(e) => {
+                    setShowDismissed(e.target.checked);
+                    setLimit(PAGE);
+                  }}
+                />
+                검토해제한 항목 보기 ({dismissedCount.toLocaleString("ko-KR")})
+              </label>
+              {filtered.length > 0 && (
+                <button
+                  className="btn ghost small-btn"
+                  disabled={dismiss.isPending}
+                  onClick={() => setDismissed(filtered.map((i) => i.id), !showDismissed)}
+                  title="현재 필터에 보이는 항목 전체에 적용"
+                >
+                  {showDismissed
+                    ? "보이는 항목 모두 해제 취소"
+                    : `보이는 ${filtered.length.toLocaleString("ko-KR")}건 모두 검토해제`}
+                </button>
+              )}
+            </div>
+          </>
         )}
-        {dismiss.error && <p className="error-text small">{dismiss.error.message}</p>}
+        {pending && (
+          <form
+            className="dismiss-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmDismiss();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setPending(null);
+            }}
+          >
+            <label htmlFor="dismiss-reason">
+              {pending.length > 1
+                ? `${pending.length.toLocaleString("ko-KR")}건을 '문제 아님'으로 검토해제합니다.`
+                : "'문제 아님'으로 검토해제합니다."}{" "}
+              사유 (선택)
+            </label>
+            <input
+              id="dismiss-reason"
+              className="input"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="예: 원래 비워 두는 컬럼"
+              autoFocus
+            />
+            <div className="dismiss-form-actions">
+              <button type="submit" className="btn primary small" disabled={dismiss.isPending}>
+                {dismiss.isPending ? "처리 중…" : "검토해제"}
+              </button>
+              <button type="button" className="btn ghost small" onClick={() => setPending(null)}>
+                취소
+              </button>
+            </div>
+          </form>
+        )}
+        {dismiss.error && (
+          <p className="error-text small" role="alert">
+            {dismiss.error.message}
+          </p>
+        )}
         {Object.keys(truncated).length > 0 && (
           <p className="muted small">
             일부 규칙은 이슈가 너무 많아 앞부분만 저장했습니다:{" "}
@@ -185,7 +234,7 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
       {!data?.run && <p className="empty">아직 검증하지 않았습니다.</p>}
       {focus && focused?.length === 0 && <p className="empty">이 셀에는 의심 항목이 없습니다.</p>}
       {!focus && data?.run && active.length === 0 && !showDismissed && (
-        <p className="empty ok-text">확인이 필요한 항목이 없습니다 👍</p>
+        <p className="empty ok-text">확인이 필요한 항목이 없습니다.</p>
       )}
 
       <ul className="issue-list">
@@ -193,20 +242,24 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
           <li key={i.id} className={`issue-row ${i.dismissed ? "dismissed" : ""}`}>
             <button className={`issue-item sev-border-${i.severity}`} onClick={() => onSelect(i)}>
               <div className="issue-meta">
-                <span className={`dot dot-${i.severity}`} />
+                <span className={`dot dot-${i.severity}`} aria-hidden="true" />
+                <span className="sr-only">{SEVERITY_LABEL[i.severity]}</span>
                 <span className="code">{i.rule_code}</span>
                 <span className="rule-title">{ruleTitle.get(i.rule_code)}</span>
                 <span className="loc">{location(i)}</span>
               </div>
               <div className="issue-msg">{i.message}</div>
               {i.value !== null && i.value !== "" && <code className="issue-value">{i.value}</code>}
-              {i.dismissed && i.dismissal_reason && <div className="dismiss-reason">해제 사유: {i.dismissal_reason}</div>}
+              {i.dismissed && i.dismissal_reason && (
+                <div className="dismiss-reason">해제 사유: {i.dismissal_reason}</div>
+              )}
             </button>
             <label className="dismiss-check" title="담당자가 확인한 결과 문제가 아니면 체크">
               <input
                 type="checkbox"
                 checked={i.dismissed}
                 disabled={dismiss.isPending}
+                aria-label={`${i.rule_code} ${location(i)} 검토해제`}
                 onChange={(e) => setDismissed([i.id], e.target.checked)}
               />
               검토해제

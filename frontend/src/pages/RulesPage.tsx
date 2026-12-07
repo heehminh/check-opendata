@@ -12,6 +12,7 @@ export function RulesPage() {
   const { data } = useRules();
   return (
     <div className="page">
+      <h1 className="sr-only">검증 규칙</h1>
       <section className="card">
         <div className="card-head">
           <h2>검증 규칙</h2>

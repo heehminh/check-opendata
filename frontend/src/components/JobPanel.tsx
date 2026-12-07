@@ -54,8 +54,16 @@ export function JobPanel() {
           </button>
         ))}
       </div>
-      {start.error && <p className="error-text">{start.error.message}</p>}
+      {start.error && (
+        <p className="error-text" role="alert">
+          {start.error.message}
+        </p>
+      )}
       {current && <JobStatusView job={current} />}
+      {/* 작업이 끝나거나 실패하면 낭독기에 알린다 (진행 중에는 비워 둠) */}
+      <p className="sr-only" role="status">
+        {current && !running ? `작업 #${current.id} ${JOB_STATUS_LABEL[current.status]}` : ""}
+      </p>
     </section>
   );
 }
@@ -74,7 +82,15 @@ function JobStatusView({ job }: { job: Job }) {
         <span className="muted small">{formatDateTime(job.started_at ?? job.created_at)}</span>
       </div>
       {job.status === "running" && job.progress_total > 0 && (
-        <div className="progress" aria-label="진행률">
+        <div
+          className="progress"
+          role="progressbar"
+          aria-label="작업 진행률"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          aria-valuetext={`${job.progress_done}/${job.progress_total}`}
+        >
           <div className="progress-bar" style={{ width: `${pct}%` }} />
           <span>
             {job.message} {job.progress_done}/{job.progress_total} ({pct}%)
@@ -100,7 +116,11 @@ function JobStatusView({ job }: { job: Job }) {
           </li>
         )}
       </ul>
-      {job.error && <p className="error-text">{job.error}</p>}
+      {job.error && (
+        <p className="error-text" role="alert">
+          {job.error}
+        </p>
+      )}
     </div>
   );
 }

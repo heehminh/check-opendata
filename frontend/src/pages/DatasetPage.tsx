@@ -15,6 +15,7 @@ import {
 import { api, TABLE_CHUNK } from "@/api/client";
 import type { DatasetDetail, Issue, Note, PortalColumnDef, Version } from "@/api/types";
 import { IssueCounts, StatusBadge } from "@/components/Badges";
+import { Icon } from "@/components/Icon";
 import { ListLink } from "@/components/ListLink";
 import { ManualCheck } from "@/components/ManualCheck";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
@@ -34,6 +35,20 @@ function downloadFile(url: string) {
   link.remove();
 }
 
+/** active 가 ms 이상 이어지면 true. 오래 걸리는 로딩에만 추가 안내를 보여 주기 위함 */
+function useAfter(active: boolean, ms: number) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setLate(false);
+      return;
+    }
+    const t = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(t);
+  }, [active, ms]);
+  return late;
+}
+
 export function DatasetPage() {
   const id = Number(useParams().id);
   const { data: dataset, error } = useDataset(id);
@@ -42,24 +57,36 @@ export function DatasetPage() {
     rememberViewed(id);
     window.scrollTo(0, 0);
   }, [id]);
-  if (error) return <div className="page"><p className="error-text">{error.message}</p></div>;
+  if (error)
+    return (
+      <div className="page">
+        <p className="error-text" role="alert">
+          {error.message}
+        </p>
+      </div>
+    );
   if (!dataset) return <div className="page"><p className="muted">불러오는 중…</p></div>;
   return <DatasetView dataset={dataset} />;
 }
 
 function DatasetView({ dataset }: { dataset: DatasetDetail }) {
   const [params, setParams] = useSearchParams();
+  // 저장·업로드·재검증 결과를 낭독기에 알리는 영역 (버전이 바뀌면 VersionWorkspace 가 새로 만들어지므로 여기 둔다)
+  const [announcement, setAnnouncement] = useState("");
   const versionId = Number(params.get("v")) || dataset.current_version_id || dataset.versions[0]?.id;
   const version = dataset.versions.find((v) => v.id === versionId);
   const selectVersion = (vid: number) => setParams({ v: String(vid) }, { replace: true });
 
   return (
     <div className="page dataset-page">
+      <div className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </div>
       <DatasetHeader dataset={dataset} />
       {dataset.versions.length === 0 ? (
         <section className="card">
           <p className="empty">아직 내려받은 파일이 없습니다. '포털에서 다시 받아 검토'를 눌러 주세요.</p>
-          <ReviewButton datasetId={dataset.id} />
+          <ReviewButton datasetId={dataset.id} onAnnounce={setAnnouncement} />
         </section>
       ) : (
         version && (
@@ -68,6 +95,7 @@ function DatasetView({ dataset }: { dataset: DatasetDetail }) {
             dataset={dataset}
             version={version}
             onSelectVersion={selectVersion}
+            onAnnounce={setAnnouncement}
           />
         )
       )}
@@ -165,14 +193,24 @@ function Meta({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function ReviewButton({ datasetId }: { datasetId: number }) {
+function ReviewButton({ datasetId, onAnnounce }: { datasetId: number; onAnnounce?: (message: string) => void }) {
   const review = useReviewDataset(datasetId);
   return (
     <>
-      <button className="btn" disabled={review.isPending} onClick={() => review.mutate()}>
+      <button
+        className="btn"
+        disabled={review.isPending}
+        onClick={() =>
+          review.mutate(undefined, { onSuccess: () => onAnnounce?.("포털에서 다시 받아 검토를 마쳤습니다.") })
+        }
+      >
         {review.isPending ? "내려받는 중…" : "포털에서 다시 받아 검토"}
       </button>
-      {review.error && <span className="error-text small">{review.error.message}</span>}
+      {review.error && (
+        <span className="error-text small" role="alert">
+          {review.error.message}
+        </span>
+      )}
     </>
   );
 }
@@ -187,10 +225,12 @@ function VersionWorkspace({
   dataset,
   version,
   onSelectVersion,
+  onAnnounce,
 }: {
   dataset: DatasetDetail;
   version: Version;
   onSelectVersion: (id: number) => void;
+  onAnnounce: (message: string) => void;
 }) {
   const [params, setParams] = useSearchParams();
   // 메모 화면 등에서 ?row=&col= 로 이동해 온 경우 처음 그릴 때 그 셀로 스크롤
@@ -205,6 +245,7 @@ function VersionWorkspace({
   // 구간을 바꾼 뒤 새 표를 처음 그릴 때 스크롤할 위치
   const [gridFocus, setGridFocus] = useState(initialFocus);
   const { data: table, isLoading: tableLoading, error: tableError } = useTable(version.id, offset);
+  const slowLoad = useAfter(tableLoading, 1500);
   const { data: issuesData } = useIssues(version.id);
   const [showDiff, setShowDiff] = useState(version.kind === "revision");
   const { data: diff } = useDiff(version.id, showDiff && version.parent_id !== null);
@@ -216,6 +257,7 @@ function VersionWorkspace({
   const [note, setNote] = useState("");
   const [gridKey, setGridKey] = useState(0);
   const [cellFocus, setCellFocus] = useState<CellFocus | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
   // 오른쪽 패널 탭. 메모 화면에서 위치를 눌러 들어오면 메모 탭부터
   const [sideTab, setSideTab] = useState<"issues" | "notes">(initialFocus ? "notes" : "issues");
@@ -256,12 +298,13 @@ function VersionWorkspace({
 
   /** 셀로 이동. 다른 구간의 행이면 그 구간을 받아 온 뒤 이동 */
   const focusCell = (row: number | null, col: number | null) => {
+    setNotice(null);
     if (row === null || chunkStart(row) === offset) {
       gridRef.current?.focusCell(row, col);
       return;
     }
     if (dirty > 0) {
-      window.alert("수정 중인 내용을 저장하거나 취소한 뒤 다른 행 구간으로 이동할 수 있습니다.");
+      setNotice("수정 중인 내용을 저장하거나 취소한 뒤 다른 행 구간으로 이동할 수 있습니다.");
       return;
     }
     setGridFocus({ row, col });
@@ -316,6 +359,7 @@ function VersionWorkspace({
     setPendingEdits(new Map());
     setDeletedRows(new Set());
     setNote("");
+    setNotice(null);
     setGridKey((k) => k + 1); // 그리드 값을 원래대로 되돌림
   };
 
@@ -342,6 +386,9 @@ function VersionWorkspace({
           // 서버가 파일을 보관하지 않으면 수정본은 서버를 끄면 사라지므로 바로 내려받는다
           if (v.content_kept === false) downloadFile(api.exportCsvUrl(v.id, csvEncoding));
           onSelectVersion(v.id);
+          onAnnounce(
+            `수정본 #${v.id}을 저장하고 다시 검증했습니다.${v.content_kept === false ? " 파일이 내려받아졌습니다." : ""}`,
+          );
         },
       },
     );
@@ -349,12 +396,35 @@ function VersionWorkspace({
 
   const onUpload = (file: File | undefined) => {
     if (!file) return;
-    upload.mutate({ vid: version.id, file }, { onSuccess: (v) => onSelectVersion(v.id) });
+    upload.mutate(
+      { vid: version.id, file },
+      {
+        onSuccess: (v) => {
+          onSelectVersion(v.id);
+          onAnnounce(`업로드한 파일로 수정본 #${v.id}을 만들고 검증했습니다.`);
+        },
+      },
+    );
     if (fileInput.current) fileInput.current.value = "";
   };
 
   const dirty = pendingEdits.size + deletedRows.size;
   const run = issuesData?.run ?? null;
+
+  // 오른쪽 패널 탭: 방향키·Home·End 로 이동 (ARIA tabs 패턴)
+  const SIDE_TABS = ["issues", "notes"] as const;
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const i = SIDE_TABS.indexOf(sideTab);
+    let next = i;
+    if (e.key === "ArrowRight") next = (i + 1) % SIDE_TABS.length;
+    else if (e.key === "ArrowLeft") next = (i + SIDE_TABS.length - 1) % SIDE_TABS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = SIDE_TABS.length - 1;
+    else return;
+    e.preventDefault();
+    setSideTab(SIDE_TABS[next]);
+    document.getElementById(`side-tab-${SIDE_TABS[next]}`)?.focus();
+  };
 
   return (
     <>
@@ -393,13 +463,22 @@ function VersionWorkspace({
           {!editMode ? (
             <>
               <button className="btn primary" onClick={() => setEditMode(true)}>
-                ✎ 화면에서 수정
+                <Icon name="edit" />
+                화면에서 수정
               </button>
               <a className="btn" href={api.exportXlsxUrl(version.id)}>
-                ⬇ 엑셀로 받기 (의심 셀 표시)
+                <Icon name="download" />
+                엑셀로 받기 (의심 셀 표시)
               </a>
               <button className="btn" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
-                {upload.isPending ? "업로드 중…" : "⬆ 수정한 엑셀/CSV 올리기"}
+                {upload.isPending ? (
+                  "업로드 중…"
+                ) : (
+                  <>
+                    <Icon name="upload" />
+                    수정한 엑셀/CSV 올리기
+                  </>
+                )}
               </button>
               <input
                 ref={fileInput}
@@ -410,7 +489,8 @@ function VersionWorkspace({
               />
               <span className="split-btn">
                 <a className="btn" href={api.exportCsvUrl(version.id, csvEncoding)}>
-                  ⬇ CSV
+                  <Icon name="download" />
+                  CSV
                 </a>
                 <select
                   className="input"
@@ -424,10 +504,23 @@ function VersionWorkspace({
                 </select>
               </span>
               <span className="spacer" />
-              <button className="btn ghost" disabled={revalidate.isPending} onClick={() => revalidate.mutate(version.id)}>
-                {revalidate.isPending ? "검증 중…" : "↻ 다시 검증"}
+              <button
+                className="btn ghost"
+                disabled={revalidate.isPending}
+                onClick={() =>
+                  revalidate.mutate(version.id, { onSuccess: () => onAnnounce("현재 규칙으로 다시 검증했습니다.") })
+                }
+              >
+                {revalidate.isPending ? (
+                  "검증 중…"
+                ) : (
+                  <>
+                    <Icon name="refresh" />
+                    다시 검증
+                  </>
+                )}
               </button>
-              <ReviewButton datasetId={dataset.id} />
+              <ReviewButton datasetId={dataset.id} onAnnounce={onAnnounce} />
             </>
           ) : (
             <>
@@ -439,6 +532,7 @@ function VersionWorkspace({
               </button>
               <input
                 className="input note"
+                aria-label="수정 메모"
                 placeholder="수정 메모 (선택)"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -459,7 +553,17 @@ function VersionWorkspace({
           )}
         </div>
         {(save.error || upload.error || revalidate.error) && (
-          <p className="error-text">{(save.error ?? upload.error ?? revalidate.error)?.message}</p>
+          <p className="error-text" role="alert">
+            {(save.error ?? upload.error ?? revalidate.error)?.message}
+          </p>
+        )}
+        {notice && (
+          <p className="notice" role="status">
+            {notice}
+            <button className="btn ghost small" onClick={() => setNotice(null)}>
+              닫기
+            </button>
+          </p>
         )}
         <div className="view-options">
           <label className="check">
@@ -473,7 +577,18 @@ function VersionWorkspace({
             </label>
           )}
           <span className="legend">
-            <i className="sw sw-error" />오류 <i className="sw sw-warning" />경고 <i className="sw sw-info" />참고
+            <i className="sw sw-error">
+              <i className="dot dot-error" />
+            </i>
+            오류{" "}
+            <i className="sw sw-warning">
+              <i className="dot dot-warning" />
+            </i>
+            경고{" "}
+            <i className="sw sw-info">
+              <i className="dot dot-info" />
+            </i>
+            참고
             <i className="sw sw-edited" />수정 중 <i className="sw sw-changed" />변경됨 <i className="sw sw-noted" />메모
           </span>
         </div>
@@ -513,8 +628,19 @@ function VersionWorkspace({
 
       <section className="workspace">
         <div className="card grid-card">
-          {tableLoading && <p className="muted">표를 불러오는 중…</p>}
-          {tableError && <p className="error-text">{tableError.message}</p>}
+          {tableLoading && (
+            <p className="muted" role="status">
+              표를 불러오는 중…
+              {slowLoad &&
+                version.content_kept === false &&
+                " 파일을 보관하지 않는 설정이라, 처음 여는 큰 파일은 포털에서 다시 받아 오느라 10~20초 걸릴 수 있어요."}
+            </p>
+          )}
+          {tableError && (
+            <p className="error-text" role="alert">
+              {tableError.message}
+            </p>
+          )}
           {table && (
             <>
               {table.total > TABLE_CHUNK && (
@@ -549,9 +675,12 @@ function VersionWorkspace({
           )}
         </div>
         <div className="side-panel">
-          <div className="side-tabs" role="tablist">
+          <div className="side-tabs" role="tablist" aria-label="오른쪽 패널" onKeyDown={onTabKey}>
             <button
               role="tab"
+              id="side-tab-issues"
+              aria-controls="side-panel-issues"
+              tabIndex={sideTab === "issues" ? 0 : -1}
               aria-selected={sideTab === "issues"}
               className={sideTab === "issues" ? "on" : ""}
               onClick={() => setSideTab("issues")}
@@ -560,6 +689,9 @@ function VersionWorkspace({
             </button>
             <button
               role="tab"
+              id="side-tab-notes"
+              aria-controls="side-panel-notes"
+              tabIndex={sideTab === "notes" ? 0 : -1}
               aria-selected={sideTab === "notes"}
               className={sideTab === "notes" ? "on" : ""}
               onClick={() => setSideTab("notes")}
@@ -567,7 +699,14 @@ function VersionWorkspace({
               메모 {notes && notes.length > 0 && <span className="tab-count">{notes.length}</span>}
             </button>
           </div>
-          {sideTab === "issues" ? (
+          {/* 두 패널을 모두 두고 숨김으로 전환: 탭을 오가도 필터·입력 중인 메모가 유지된다 */}
+          <div
+            role="tabpanel"
+            id="side-panel-issues"
+            aria-labelledby="side-tab-issues"
+            className="side-tabpanel"
+            hidden={sideTab !== "issues"}
+          >
             <IssuePanel
               datasetId={dataset.id}
               data={issuesData}
@@ -575,7 +714,14 @@ function VersionWorkspace({
               focus={cellFocus}
               onClearFocus={() => setCellFocus(null)}
             />
-          ) : (
+          </div>
+          <div
+            role="tabpanel"
+            id="side-panel-notes"
+            aria-labelledby="side-tab-notes"
+            className="side-tabpanel"
+            hidden={sideTab !== "notes"}
+          >
             <NotesCard
               datasetId={dataset.id}
               versionId={version.id}
@@ -583,7 +729,7 @@ function VersionWorkspace({
               onClearTarget={() => setNoteTarget(null)}
               onGo={goToNote}
             />
-          )}
+          </div>
         </div>
       </section>
     </>

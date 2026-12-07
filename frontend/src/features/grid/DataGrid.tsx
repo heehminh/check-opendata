@@ -16,10 +16,10 @@ import type {
 import { AgGridReact } from "ag-grid-react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 
-import type { ColumnProfile, TableData } from "@/api/types";
+import type { ColumnProfile, Issue, TableData } from "@/api/types";
 import { cellKey, describe, type IssueIndex, worstSeverity } from "@/features/issues/issueIndex";
 import { displayRow } from "@/lib/format";
-import { COLUMN_TYPE_LABEL } from "@/lib/labels";
+import { COLUMN_TYPE_LABEL, SEVERITY_LABEL } from "@/lib/labels";
 
 type RowData = { __i: number } & Record<string, string | number>;
 
@@ -48,13 +48,24 @@ interface Props {
 
 const colId = (c: number) => `c${c}`;
 
-type BadgeCellProps = ICellRendererParams<RowData> & { countIssues: (row: number) => number };
+type BadgeCellProps = ICellRendererParams<RowData> & { issuesOf: (row: number) => Issue[] | undefined };
 
-/** 셀 값 + (의심 사유가 2건 이상이면) 개수 배지. React 가 텍스트를 이스케이프하므로 신뢰할 수 없는 값도 안전 */
-function BadgeCell({ value, data, countIssues }: BadgeCellProps) {
-  const count = data ? countIssues(data.__i) : 0;
+/**
+ * 셀 값 + 가장 심각한 사유의 모양(○ 오류 / △ 경고 / ◇ 참고, 색과 무관하게 구분) + (사유가 2건 이상이면) 개수 배지.
+ * React 가 텍스트를 이스케이프하므로 신뢰할 수 없는 값도 안전
+ */
+function BadgeCell({ value, data, issuesOf }: BadgeCellProps) {
+  const issues = data ? issuesOf(data.__i) : undefined;
+  const count = issues?.length ?? 0;
+  const sev = worstSeverity(issues);
   return (
     <span className="cell-content">
+      {sev && (
+        <>
+          <span className={`dot dot-${sev}`} aria-hidden="true" />
+          <span className="sr-only">{SEVERITY_LABEL[sev]} </span>
+        </>
+      )}
       <span className="cell-text">{value == null ? "" : String(value)}</span>
       {count > 1 && (
         <span className="cell-badge" title={`의심 사유 ${count}건`}>
@@ -128,7 +139,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
       },
       cellRenderer: BadgeCell,
       cellRendererParams: {
-        countIssues: (row: number) => state.current.index.byRow.get(row)?.length ?? 0,
+        issuesOf: (row: number) => state.current.index.byRow.get(row),
       },
       tooltipValueGetter: (p) => (p.data ? describe(state.current.index.byRow.get(p.data.__i)) : undefined),
     };
@@ -140,8 +151,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
       const colIssues = index.byColumn.get(c);
       const spec = table.specs?.[c];
       const tip = [
-        spec ? `포털 정의: ${spec.summary}${spec.description ? `
-${spec.description}` : ""}` : "",
+        spec ? `포털 정의: ${spec.summary}${spec.description ? `\n${spec.description}` : ""}` : "",
         prof ? `추론 타입: ${COLUMN_TYPE_LABEL[prof.type] ?? prof.type} · 채움 ${(prof.fill_ratio * 100).toFixed(0)}%` : "",
         describe(colIssues) ?? "",
       ]
@@ -151,14 +161,18 @@ ${spec.description}` : ""}` : "",
       cols.push({
         colId: colId(c),
         field: colId(c),
-        headerName: spec?.data_type === "NUMERIC" ? `${name} #` : name, // '#' = 포털에 숫자형으로 정의된 컬럼
+        headerName: name,
         headerTooltip: tip || undefined,
-        headerClass: [c >= table.header.length ? "header-extra" : "", sev ? `header-${sev}` : ""].join(" "),
+        headerClass: [
+          c >= table.header.length ? "header-extra" : "",
+          sev ? `header-${sev}` : "",
+          spec?.data_type === "NUMERIC" ? "header-numeric" : "", // 머리글 뒤 '#' 는 CSS 로 (낭독기가 읽지 않게)
+        ].join(" "),
         editable: (p) => editable && !!p.data && !state.current.deletedRows.has(p.data.__i),
         cellClass: (p: CellClassParams<RowData>) => cellClasses(p, c),
         cellRenderer: BadgeCell,
         cellRendererParams: {
-          countIssues: (row: number) => state.current.index.byCell.get(cellKey(row, c))?.length ?? 0,
+          issuesOf: (row: number) => state.current.index.byCell.get(cellKey(row, c)),
         },
         tooltipValueGetter: (p: ITooltipParams<RowData>) => {
           if (!p.data) return undefined;

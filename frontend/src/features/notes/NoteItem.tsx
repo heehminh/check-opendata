@@ -80,7 +80,14 @@ export function NoteBody({ note, choices }: { note: Note; choices?: LocationChoi
             <span className="muted small">위치는 데이터 화면의 메모 탭에서 바꿀 수 있습니다.</span>
           )}
         </div>
-        <textarea className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+        <textarea
+          className="input"
+          rows={3}
+          aria-label="메모 수정"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          autoFocus
+        />
         <div className="note-actions">
           <button className="btn primary" disabled={!text.trim() || update.isPending} onClick={save}>
             저장
@@ -89,7 +96,11 @@ export function NoteBody({ note, choices }: { note: Note; choices?: LocationChoi
             취소
           </button>
         </div>
-        {update.error && <p className="error-text small">{update.error.message}</p>}
+        {update.error && (
+          <p className="error-text small" role="alert">
+            {update.error.message}
+          </p>
+        )}
       </div>
     );
   }

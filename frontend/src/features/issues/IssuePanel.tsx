@@ -19,12 +19,14 @@ interface Props {
   datasetId: number;
   data: IssuesResponse | undefined;
   onSelect: (issue: Issue) => void;
+  /** '여기서부터 수정': 이 항목부터 수정 모드로 하나씩 고치기 */
+  onStartEdit?: (issue: Issue) => void;
   /** 표에서 선택한 셀. 지정되면 그 셀(과 그 행 전체)에 대한 이슈를 심각도·규칙 필터와 무관하게 모두 보여 준다 */
   focus?: CellFocus | null;
   onClearFocus?: () => void;
 }
 
-export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: Props) {
+export function IssuePanel({ datasetId, data, onSelect, onStartEdit, focus, onClearFocus }: Props) {
   const { data: rules } = useRules();
   const ruleTitle = useMemo(() => new Map(rules?.map((r) => [r.code, r.title])), [rules]);
   const [severities, setSeverities] = useState<Set<Severity>>(new Set(["error", "warning"]));
@@ -254,16 +256,28 @@ export function IssuePanel({ datasetId, data, onSelect, focus, onClearFocus }: P
                 <div className="dismiss-reason">해제 사유: {i.dismissal_reason}</div>
               )}
             </button>
-            <label className="dismiss-check" title="담당자가 확인한 결과 문제가 아니면 체크">
-              <input
-                type="checkbox"
-                checked={i.dismissed}
-                disabled={dismiss.isPending}
-                aria-label={`${i.rule_code} ${location(i)} 검토해제`}
-                onChange={(e) => setDismissed([i.id], e.target.checked)}
-              />
-              검토해제
-            </label>
+            <div className="issue-actions">
+              {onStartEdit && i.row_index !== null && !i.dismissed && (
+                <button
+                  className="btn ghost small"
+                  onClick={() => onStartEdit(i)}
+                  aria-label={`${location(i)}부터 수정`}
+                >
+                  <Icon name="edit" />
+                  여기서부터 수정
+                </button>
+              )}
+              <label className="dismiss-check" title="담당자가 확인한 결과 문제가 아니면 체크">
+                <input
+                  type="checkbox"
+                  checked={i.dismissed}
+                  disabled={dismiss.isPending}
+                  aria-label={`${i.rule_code} ${location(i)} 검토해제`}
+                  onChange={(e) => setDismissed([i.id], e.target.checked)}
+                />
+                검토해제
+              </label>
+            </div>
           </li>
         ))}
       </ul>

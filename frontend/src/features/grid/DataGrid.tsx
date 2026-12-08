@@ -50,6 +50,8 @@ interface Props {
   initialFocus?: { row: number; col: number | null } | null;
   /** 수정 모드에서 지금 고치는 곳 (테두리 강조). col 이 null 이면 행 번호 칸 */
   activeCell?: { row: number; col: number | null } | null;
+  /** 표를 처음 그린 뒤 (구간을 바꿔 다시 그린 경우 포함) */
+  onDataRendered?: () => void;
 }
 
 const colId = (c: number) => `c${c}`;
@@ -97,6 +99,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
     notedRows,
     initialFocus,
     activeCell,
+    onDataRendered,
   },
   ref,
 ) {
@@ -260,9 +263,12 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
   useImperativeHandle(ref, () => handle);
 
   const initialFocusRef = useRef(initialFocus);
+  const onDataRenderedRef = useRef(onDataRendered);
+  onDataRenderedRef.current = onDataRendered;
   const onFirstDataRendered = useCallback((_: FirstDataRenderedEvent<RowData>) => {
     const f = initialFocusRef.current;
     if (f) handle.focusCell(f.row, f.col);
+    onDataRenderedRef.current?.();
   }, []);
 
   const onGridReady = useCallback((e: GridReadyEvent<RowData>) => {

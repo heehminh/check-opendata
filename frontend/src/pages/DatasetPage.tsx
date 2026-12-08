@@ -259,6 +259,8 @@ function VersionWorkspace({
   // 수정 모드에서 하나씩 들르는 의심 항목의 현재 위치, 참고 항목 포함 여부
   const [navPos, setNavPos] = useState(0);
   const [navInfo, setNavInfo] = useState(false);
+  // 다른 행 구간의 항목부터 수정하려고 구간을 바꾸는 중이면 그 위치 (새 구간이 그려지면 수정 시작)
+  const [pendingStart, setPendingStart] = useState<{ row: number; col: number | null } | null>(null);
   const [gridKey, setGridKey] = useState(0);
   const [cellFocus, setCellFocus] = useState<CellFocus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -397,10 +399,42 @@ function VersionWorkspace({
     if (s) gridRef.current?.revealCell(s.row, s.col);
   };
 
-  /** '화면에서 수정': 자동으로 고칠 수 있는 셀은 제안 값으로 미리 바꿔 두고, 첫 의심 항목으로 이동 */
-  const startEditing = () => {
+  /** from 위치(또는 그 뒤 첫 의심 항목)의 순번. 참고 항목만 있는 곳에서 시작하면 참고 항목도 들르게 한다 */
+  const startPosition = (from: { row: number; col: number | null } | null) => {
+    if (!from) return { pos: 0, include: navInfo, list: stops };
+    const here = (issuesData?.issues ?? []).filter(
+      (i) => !i.dismissed && i.row_index === from.row && (from.col === null || i.column_index === from.col),
+    );
+    const onlyInfo = here.length > 0 && here.every((i) => i.severity === "info" && i.suggestion === null);
+    const include = navInfo || onlyInfo;
+    const list = include === navInfo ? stops : buildStops(issuesData?.issues ?? [], table?.header ?? [], rowRange, include);
+    const pos = list.findIndex(
+      (s) => s.row > from.row || (s.row === from.row && (s.col ?? -1) >= (from.col ?? -1)),
+    );
+    return { pos: pos < 0 ? 0 : pos, include, list };
+  };
+
+  /**
+   * '화면에서 수정': 자동으로 고칠 수 있는 셀은 제안 값으로 미리 바꿔 두고 의심 항목으로 이동.
+   * from 을 주면 그 위치부터 (다른 행 구간이면 구간을 받아 온 뒤 시작). 이미 수정 중이면 위치만 옮긴다
+   */
+  const startEditing = (from: { row: number; col: number | null } | null = null) => {
+    if (from && chunkStart(from.row) !== offset) {
+      if (dirty > 0) {
+        setNotice("수정 중인 내용을 저장하거나 취소한 뒤 다른 행 구간의 항목부터 수정할 수 있습니다.");
+        return;
+      }
+      setPendingStart(from);
+      setGridFocus(from);
+      setOffset(chunkStart(from.row));
+      return;
+    }
+    const { pos, include, list } = startPosition(from);
+    setNavInfo(include);
+    setNavPos(pos);
+    if (list[pos]) gridRef.current?.revealCell(list[pos].row, list[pos].col);
+    if (editMode) return;
     setEditMode(true);
-    setNavPos(0);
     const edits: { row: number; col: number; value: string }[] = [];
     for (const [key, issues] of index.byCell) {
       const [row, col] = key.split(":").map(Number);
@@ -415,8 +449,20 @@ function VersionWorkspace({
             "아래에서 '다음'을 눌러 하나씩 확인하고, 제안 없는 항목은 직접 고치세요."
         : "자동으로 고칠 수 있는 칸은 없습니다. 아래에서 '다음'을 눌러 의심 항목을 하나씩 확인하세요.",
     );
-    if (stops[0]) gridRef.current?.revealCell(stops[0].row, stops[0].col);
   };
+
+  /** 구간을 바꿔 새 표가 그려진 뒤: 기다리던 위치부터 수정 시작 */
+  const onGridRendered = () => {
+    if (pendingStart && pendingStart.row >= rowRange[0] && pendingStart.row < rowRange[1]) {
+      const from = pendingStart;
+      setPendingStart(null);
+      startEditing(from);
+    }
+  };
+
+  /** 표에서 고른 셀 (의심 항목이 있는 곳만 '여기서부터 수정'의 시작점으로) */
+  const selectedStart =
+    noteTarget && index.rowsWithIssues.has(noteTarget.row) ? { row: noteTarget.row, col: noteTarget.col } : null;
 
   const resetEdits = () => {
     setPendingEdits(new Map());
@@ -533,9 +579,14 @@ function VersionWorkspace({
         <div className="actions">
           {!editMode ? (
             <>
-              <button className="btn primary" onClick={startEditing} disabled={!table}>
+              <button
+                className="btn primary"
+                onClick={() => startEditing(selectedStart)}
+                disabled={!table}
+                title={selectedStart ? "표에서 고른 셀부터 의심 항목을 하나씩 고칩니다" : undefined}
+              >
                 <Icon name="edit" />
-                화면에서 수정
+                화면에서 수정{selectedStart && ` (${displayRow(selectedStart.row)}행부터)`}
               </button>
               <a className="btn" href={api.exportXlsxUrl(version.id)}>
                 <Icon name="download" />
@@ -766,6 +817,7 @@ function VersionWorkspace({
                 notedCells={notedCells}
                 notedRows={notedRows}
                 initialFocus={gridFocus}
+                onDataRendered={onGridRendered}
                 activeCell={editMode ? (stops[Math.min(navPos, stops.length - 1)] ?? null) : null}
               />
             </>
@@ -808,6 +860,7 @@ function VersionWorkspace({
               datasetId={dataset.id}
               data={issuesData}
               onSelect={(i: Issue) => focusCell(i.row_index, i.column_index)}
+              onStartEdit={(i: Issue) => i.row_index !== null && startEditing({ row: i.row_index, col: i.column_index })}
               focus={cellFocus}
               onClearFocus={() => setCellFocus(null)}
             />

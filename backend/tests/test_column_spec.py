@@ -160,3 +160,44 @@ def test_format_mask_on_most_values_suggests_actual_mask() -> None:
     [c004] = [i for i in result.issues if i.rule_code == "C004"]
     assert "'99999' 로 수정" in c004.message
     assert {f["field"] for f in result.summary["spec_fixes"]} == {"최대길이", "표현방식"}
+
+
+# ---- 최대길이·자릿수 초과는 과반이 아니어도, 반복되거나 5% 이상이면 정의 문제 ----
+
+def _tids(values: list[str]):
+    """실제 사례: 한국철도공사_여객행선안내(TIDS)_열차조성정보 '총량수' 가변문자형 최대길이 1."""
+    meta = {"columns": [{"name": "총량수", "data_type": "가변문자형(VARCHAR)", "max_length": "1"}]}
+    data = "총량수\n" + "\n".join(values) + "\n"
+    return validate(read_csv(data.encode()), Settings(), portal_meta=meta)
+
+
+def test_tids_total_cars_is_definition_issue() -> None:
+    # 실제 분포: 1,000행 중 '10' 265건, '20' 200건 (46.5%, 과반 미만)이 최대길이 1 초과
+    values = ["10"] * 265 + ["6"] * 217 + ["20"] * 200 + ["4"] * 104 + ["3"] * 92 + ["7"] * 122
+    result = _tids(values)
+    [c003] = [i for i in result.issues if i.rule_code == "C003"]
+    assert c003.row_index is None and c003.message.startswith("[컬럼 정의 수정 필요]")
+    assert "46%" in c003.message or "47%" in c003.message
+    assert "'10' 265건" in c003.message and "최대길이를 2 이상으로" in c003.message
+    [fix] = result.summary["spec_fixes"]
+    assert (fix["current"], fix["suggested"], fix["violations"], fix["checked"]) == ("1", "2", 465, 1000)
+
+
+def test_repeated_overflow_value_is_definition_issue_even_if_rare() -> None:
+    # 1% 뿐이지만 같은 값이 반복 → 원래 있는 값 (예: 문화시설 '중분류' 비대면드라이브인문화생활 3,434건)
+    result = _tids(["5"] * 198 + ["12", "12"])
+    [c003] = [i for i in result.issues if i.rule_code == "C003"]
+    assert c003.row_index is None and "반복" in c003.message
+
+
+def test_overflow_over_five_percent_is_definition_issue() -> None:
+    result = _tids(["5"] * 90 + [str(10 + i) for i in range(6)])  # 서로 다른 6건 = 6.25%
+    [c003] = [i for i in result.issues if i.rule_code == "C003"]
+    assert c003.row_index is None and "드문 입력 실수로 보기 어려워" in c003.message
+
+
+def test_rare_distinct_overflow_stays_cell_level() -> None:
+    result = _tids(["5"] * 97 + ["12", "34", "56"])  # 서로 다른 3건 = 3%
+    c003 = [i for i in result.issues if i.rule_code == "C003"]
+    assert [i.value for i in c003] == ["12", "34", "56"] and all(i.row_index is not None for i in c003)
+    assert result.summary["spec_fixes"] == []

@@ -52,5 +52,5 @@ def test_address_typo_suggests_fixed_address() -> None:
 
 def test_judgement_rules_have_no_suggestion() -> None:
     meta = {"columns": [{"name": "총량수", "data_type": "가변문자형(VARCHAR)", "max_length": "1"}]}
-    got = _suggestions("총량수\n" + "\n".join(["6"] * 9 + ["10"]) + "\n", "C003", **meta)
+    got = _suggestions("총량수\n" + "\n".join(["6"] * 30 + ["10"]) + "\n", "C003", **meta)  # 드문 1건 → 셀
     assert got == [("10", None)]

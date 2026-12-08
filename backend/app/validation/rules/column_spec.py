@@ -6,6 +6,11 @@
 컬럼 값의 과반(settings.spec_definition_ratio)이 정의와 다르면 데이터가 아니라 정의(또는 파일 전체의
 표기 형식)가 틀린 것으로 보고, 셀마다 표시하지 않고 컬럼 단위 이슈 1건과 수정 제안(ctx.spec_fixes)을 낸다.
 (예: '집계일자' 최대길이 5 로 정의 → 값 전부가 '2023-01-01'(10자) → 최대길이 10 으로 정의 수정)
+
+최대길이(C003)·숫자 자릿수 표현방식(C004)은 기준이 더 넓다. 정의보다 길 뿐 형식이 정상인 값은 원본에 실제로
+있는 값이라 대개 정의가 좁은 것이므로, 위반이 settings.spec_overflow_min_ratio(5%) 이상이거나 같은 위반값이
+settings.spec_overflow_repeat(2)번 이상 반복돼도 정의 문제로 본다. (예: TIDS '총량수' 최대길이 1 →
+'10' 265건·'20' 200건, 46.5%) 드물고 서로 다른 위반만 데이터 오류로 셀마다 표시한다.
 """
 
 import re
@@ -63,6 +68,24 @@ def _shape(value: str) -> str:
 def _column_wide(ctx: ValidationContext, violations: int, checked: int) -> bool:
     """정의와 다른 값이 컬럼의 과반이면 데이터가 아니라 정의·형식의 문제로 본다."""
     return checked > 0 and violations / checked >= ctx.settings.spec_definition_ratio
+
+
+def _overflow_reason(ctx: ValidationContext, bad: list[str], checked: int) -> str | None:
+    """C003·C004: 정의보다 긴 값들이 정의 문제로 보이면 판단 근거 문장, 데이터 오류로 보이면 None.
+
+    과반이 넘거나, 같은 위반값이 spec_overflow_repeat 번 이상 반복되거나, 위반이 spec_overflow_min_ratio 이상.
+    """
+    if not bad or not checked:
+        return None
+    n = len(bad)
+    if n / checked >= ctx.settings.spec_definition_ratio:
+        return "값 대부분이 정의와 맞지 않아"
+    value, count = Counter(v.strip() for v in bad).most_common(1)[0]
+    if count >= ctx.settings.spec_overflow_repeat:
+        return f"같은 값이 반복돼(예: '{value}' {count:,}건) 입력 실수가 아니라 원래 있는 값으로 보여"
+    if n / checked >= ctx.settings.spec_overflow_min_ratio:
+        return f"{_pct(n, checked)}나 돼 드문 입력 실수로 보기 어려워"
+    return None
 
 
 def _record_fix(ctx: ValidationContext, rule: str, col: int, spec: ColumnSpec, *, kind: str, field: str,
@@ -186,7 +209,8 @@ class SpecMaxLengthRule(Rule):
     description = (
         "포털에 정의된 최대길이를 넘는 값을 찾습니다. "
         "문자형은 글자 수, 숫자형은 자릿수(부호·소수점·쉼표 제외)로 셉니다. "
-        "컬럼 값의 과반이 넘으면 정의를 고칠 문제로 보고 컬럼 단위로 1건만 표시합니다(실제 최대 길이로 수정 제안)."
+        "정의보다 긴 값이 컬럼의 5% 이상이거나 같은 값이 반복되면(원래 있는 값) 정의를 고칠 문제로 보고 "
+        "컬럼 단위로 1건만 표시합니다(실제 최대 길이로 수정 제안). 드물고 서로 다른 값만 셀마다 표시합니다."
     )
     severity = Severity.ERROR
     category = "value"
@@ -208,17 +232,19 @@ class SpecMaxLengthRule(Rule):
                 if size > spec.max_length:
                     over.append((r, raw, size))
 
-            if _column_wide(ctx, len(over), len(sizes)):
+            reason = _overflow_reason(ctx, [raw for _, raw, _ in over], len(sizes))
+            if reason:
                 longest = max(sizes)
-                share = f"값의 {_pct(len(over), len(sizes))}({len(over):,}/{len(sizes):,}건)"
                 _record_fix(ctx, self.code, i, spec, kind="definition", field="최대길이",
                             current=str(spec.max_length), suggested=str(longest),
                             violations=len(over), checked=len(sizes))
                 examples = _examples([raw for _, raw, _ in over])
+                share = f"값의 {_pct(len(over), len(sizes))}({len(over):,}/{len(sizes):,}건)"
                 yield self.issue(
                     f"{DEFINITION_TAG} '{spec.name}' 의 최대길이는 {spec.max_length}{unit}로 정의돼 있지만 {share}가 "
-                    f"이보다 깁니다 (실제 최대 {longest}{unit}, 예: {examples}). 데이터가 아니라 정의가 실제 값과 "
-                    f"맞지 않는 것으로 보여요 — 최대길이를 {longest} 이상으로 수정하는 것을 권장합니다.",
+                    f"이보다 깁니다 (실제 최대 {longest}{unit}, 예: {examples}). {reason} 데이터가 아니라 정의가 "
+                    f"실제 값과 맞지 않는 것으로 보여요 — 최대길이를 {longest} 이상으로 수정하는 것을 권장합니다 "
+                    "(운영 중 더 긴 값이 나올 수 있으니 여유 있게).",
                     col=i, ctx=ctx, value=examples, variant=COLUMN_WIDE_VARIANT,
                 )
                 continue
@@ -238,7 +264,8 @@ class SpecFormatRule(Rule):
         "(예: '9999999' = 정수 최대 7자리, '999.999' = 정수 3자리·소수 3자리까지, 소수점이 없으면 정수만). "
         "YYYY 는 4자리 연도, MM 은 01~12 월입니다. 그 밖의 설명형 표현방식은 검사하지 않습니다. "
         "컬럼 값의 과반이 맞지 않으면 표현방식을 고칠 문제로 보고 "
-        "컬럼 단위로 1건만 표시합니다(실제 값 형식으로 수정 제안)."
+        "컬럼 단위로 1건만 표시합니다(실제 값 형식으로 수정 제안). 숫자 자릿수 마스크는 최대길이처럼 "
+        "위반이 5% 이상이거나 같은 값이 반복돼도 정의 문제로 봅니다."
     )
     severity = Severity.WARNING
     category = "value"
@@ -261,8 +288,13 @@ class SpecFormatRule(Rule):
                 if not matcher.check(v):
                     bad.append((r, raw))
 
-            if _column_wide(ctx, len(bad), len(checked)):
-                suggested = _suggest_format(matcher, checked, [raw for _, raw in bad])
+            bad_values = [raw for _, raw in bad]
+            if matcher.digit_mask:
+                reason = _overflow_reason(ctx, bad_values, len(checked))
+            else:
+                reason = "값 대부분이 정의와 맞지 않아" if _column_wide(ctx, len(bad), len(checked)) else None
+            if reason:
+                suggested = _suggest_format(matcher, checked, bad_values)
                 share = f"값의 {_pct(len(bad), len(checked))}({len(bad):,}/{len(checked):,}건)"
                 _record_fix(ctx, self.code, i, spec, kind="definition", field="표현방식",
                             current=spec.format or "", suggested=suggested,
@@ -270,8 +302,8 @@ class SpecFormatRule(Rule):
                 examples = _examples([raw for _, raw in bad])
                 yield self.issue(
                     f"{DEFINITION_TAG} '{spec.name}' 의 표현방식은 '{spec.format}'({matcher.label})로 정의돼 있지만 "
-                    f"{share}가 맞지 않습니다 (예: {examples}). 데이터가 아니라 정의가 실제 값과 맞지 않는 것으로 "
-                    f"보여요 — 표현방식을 '{suggested}' 로 수정하는 것을 권장합니다.",
+                    f"{share}가 맞지 않습니다 (예: {examples}). {reason} 데이터가 아니라 정의가 실제 값과 맞지 않는 "
+                    f"것으로 보여요 — 표현방식을 '{suggested}' 로 수정하는 것을 권장합니다.",
                     col=i, ctx=ctx, value=examples, variant=COLUMN_WIDE_VARIANT,
                 )
                 continue

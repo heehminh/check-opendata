@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     # 포털 컬럼 정의 규칙(C002~C004): 컬럼 값 중 이 비율 이상이 정의와 다르면 데이터가 아니라
     # 정의(또는 파일 전체의 표기 형식)가 틀린 것으로 보고, 셀마다 표시하지 않고 컬럼 단위 '정의 수정 필요' 1건으로 낸다
     spec_definition_ratio: float = 0.5
+    # 최대길이(C003)·숫자 자릿수 표현방식(C004)은 정의보다 길 뿐 형식이 정상인 값이면 대개 정의가 좁은 것이라
+    # 아래 중 하나만 맞아도 정의 문제로 본다: 위반이 이 비율 이상, 또는 같은 위반값이 이 횟수 이상 반복
+    # (입력 실수는 드물고 한 번씩 나오지만, 반복되는 값은 원래 그런 값). 드물고 서로 다른 위반만 셀마다 표시
+    spec_overflow_min_ratio: float = 0.05
+    spec_overflow_repeat: int = 2
     category_max_distinct: int = 50
     max_issues_per_rule: int = 5000  # 규칙 하나가 너무 많은 이슈를 쏟아내는 것 방지
 

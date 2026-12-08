@@ -9,7 +9,8 @@
 
 최대길이(C003)·숫자 자릿수 표현방식(C004)은 기준이 더 넓다. 정의보다 길 뿐 형식이 정상인 값은 원본에 실제로
 있는 값이라 대개 정의가 좁은 것이므로, 위반이 settings.spec_overflow_min_ratio(5%) 이상이거나 같은 위반값이
-settings.spec_overflow_repeat(2)번 이상 반복돼도 정의 문제로 본다. (예: TIDS '총량수' 최대길이 1 →
+settings.spec_overflow_repeat(2)번 이상 반복되거나 위반이 settings.spec_overflow_min_count(100)건 이상이어도
+정의 문제로 본다. (예: TIDS '총량수' 최대길이 1 →
 '10' 265건·'20' 200건, 46.5%) 드물고 서로 다른 위반만 데이터 오류로 셀마다 표시한다.
 """
 
@@ -73,7 +74,8 @@ def _column_wide(ctx: ValidationContext, violations: int, checked: int) -> bool:
 def _overflow_reason(ctx: ValidationContext, bad: list[str], checked: int) -> str | None:
     """C003·C004: 정의보다 긴 값들이 정의 문제로 보이면 판단 근거 문장, 데이터 오류로 보이면 None.
 
-    과반이 넘거나, 같은 위반값이 spec_overflow_repeat 번 이상 반복되거나, 위반이 spec_overflow_min_ratio 이상.
+    과반이 넘거나, 같은 위반값이 spec_overflow_repeat 번 이상 반복되거나, 위반이 spec_overflow_min_ratio 이상이거나
+    spec_overflow_min_count 건 이상.
     """
     if not bad or not checked:
         return None
@@ -85,6 +87,8 @@ def _overflow_reason(ctx: ValidationContext, bad: list[str], checked: int) -> st
         return f"같은 값이 반복돼(예: '{value}' {count:,}건) 입력 실수가 아니라 원래 있는 값으로 보여"
     if n / checked >= ctx.settings.spec_overflow_min_ratio:
         return f"{_pct(n, checked)}나 돼 드문 입력 실수로 보기 어려워"
+    if n >= ctx.settings.spec_overflow_min_count:
+        return f"{n:,}건이나 돼 입력 실수로 보기 어려워"
     return None
 
 
@@ -209,7 +213,8 @@ class SpecMaxLengthRule(Rule):
     description = (
         "포털에 정의된 최대길이를 넘는 값을 찾습니다. "
         "문자형은 글자 수, 숫자형은 자릿수(부호·소수점·쉼표 제외)로 셉니다. "
-        "정의보다 긴 값이 컬럼의 5% 이상이거나 같은 값이 반복되면(원래 있는 값) 정의를 고칠 문제로 보고 "
+        "정의보다 긴 값이 컬럼의 5% 이상 또는 100건 이상이거나 같은 값이 반복되면(원래 있는 값) "
+        "정의를 고칠 문제로 보고 "
         "컬럼 단위로 1건만 표시합니다(실제 최대 길이로 수정 제안). 드물고 서로 다른 값만 셀마다 표시합니다."
     )
     severity = Severity.ERROR
@@ -265,7 +270,7 @@ class SpecFormatRule(Rule):
         "YYYY 는 4자리 연도, MM 은 01~12 월입니다. 그 밖의 설명형 표현방식은 검사하지 않습니다. "
         "컬럼 값의 과반이 맞지 않으면 표현방식을 고칠 문제로 보고 "
         "컬럼 단위로 1건만 표시합니다(실제 값 형식으로 수정 제안). 숫자 자릿수 마스크는 최대길이처럼 "
-        "위반이 5% 이상이거나 같은 값이 반복돼도 정의 문제로 봅니다."
+        "위반이 5% 이상 또는 100건 이상이거나 같은 값이 반복돼도 정의 문제로 봅니다."
     )
     severity = Severity.WARNING
     category = "value"

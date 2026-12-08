@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # (입력 실수는 드물고 한 번씩 나오지만, 반복되는 값은 원래 그런 값). 드물고 서로 다른 위반만 셀마다 표시
     spec_overflow_min_ratio: float = 0.05
     spec_overflow_repeat: int = 2
+    # 위반이 이 건수 이상이면 비율이 낮아도 정의 문제 (입력 실수가 수백~수천 건일 리 없음.
+    # 예: 역간최단거리 '구간거리내용' 최대 200자인데 서로 다른 긴 경로 2,860건, 1.3%)
+    spec_overflow_min_count: int = 100
     category_max_distinct: int = 50
     max_issues_per_rule: int = 5000  # 규칙 하나가 너무 많은 이슈를 쏟아내는 것 방지
 

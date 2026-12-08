@@ -201,3 +201,10 @@ def test_rare_distinct_overflow_stays_cell_level() -> None:
     c003 = [i for i in result.issues if i.rule_code == "C003"]
     assert [i.value for i in c003] == ["12", "34", "56"] and all(i.row_index is not None for i in c003)
     assert result.summary["spec_fixes"] == []
+
+
+def test_many_distinct_overflows_are_definition_issue_even_if_rare() -> None:
+    # 실제 사례: 역간최단거리 '구간거리내용' — 서로 다른 긴 값 2,860건(1.3%) → 입력 실수로 보기 어려움
+    result = _tids(["5"] * 9900 + [str(10 + i) for i in range(100)])  # 서로 다른 100건 = 1%
+    [c003] = [i for i in result.issues if i.rule_code == "C003"]
+    assert c003.row_index is None and "100건이나 돼" in c003.message

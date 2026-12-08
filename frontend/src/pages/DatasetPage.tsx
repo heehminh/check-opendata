@@ -464,7 +464,8 @@ function VersionWorkspace({
    * (수정 모드에서 다른 구간으로 옮겨 와도 그 구간에 적용되도록 — 어느 경로로 들어왔든 같은 동작)
    */
   const prefillChunk = () => {
-    if (!table || prefilledOffset.current === offset) return;
+    // 이슈를 아직 못 받았으면 채울 게 없다고 기록하지 않는다 (받은 뒤 다시 시도할 수 있게)
+    if (!table || !issuesData || prefilledOffset.current === offset) return;
     prefilledOffset.current = offset;
     const edits: { row: number; col: number; value: string }[] = [];
     for (const [key, issues] of index.byCell) {
@@ -616,7 +617,7 @@ function VersionWorkspace({
               <button
                 className="btn primary"
                 onClick={() => startEditing(selectedStart)}
-                disabled={!table}
+                disabled={!table || !issuesData} // 이슈를 받기 전에 시작하면 미리 채우기·들를 곳이 비어 버림
                 title={selectedStart ? "표에서 고른 셀부터 의심 항목을 하나씩 고칩니다" : undefined}
               >
                 <Icon name="edit" />

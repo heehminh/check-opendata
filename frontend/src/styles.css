@@ -264,6 +264,10 @@ input[type="search"].input { width: 240px; }
 .spec-fixes p { margin: 0 0 2px; }
 .alert-button { text-align: left; font: inherit; color: inherit; cursor: pointer; line-height: 1.5; }
 .alert-button:hover { border-color: var(--primary); }
+.spec-fix summary { cursor: pointer; line-height: 1.5; }
+.spec-fix summary:hover { color: var(--primary); }
+.spec-fix[open] summary { margin-bottom: 6px; }
+.spec-fixes .spec-fix-reason { margin: 0 0 8px; line-height: 1.6; overflow-wrap: anywhere; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 .grid-card { padding: 8px; }

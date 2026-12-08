@@ -699,19 +699,26 @@ function VersionWorkspace({
             컬럼 정의·형식 수정 필요 <span className="muted small">{definitionIssues.length}개 컬럼</span>
           </h3>
           <p className="muted small">
-            컬럼 값의 대부분이 포털 정의와 달라서, 데이터가 아니라 정의(또는 파일 전체의 표기 형식)를 고쳐야 하는
-            경우예요. 셀마다 표시하지 않고 컬럼별로 한 건씩 모았습니다.
+            데이터가 아니라 포털 정의(또는 파일 전체의 표기 형식)를 고쳐야 하는 경우라 셀마다 표시하지 않고
+            컬럼별로 한 건씩 모았습니다. 펼치면 판단 근거와 수정 제안을 볼 수 있어요.
           </p>
-          {definitionIssues.map((i) => (
-            <button
-              key={i.id}
-              className={`alert alert-button sev-border-${i.severity}`}
-              onClick={() => gridRef.current?.focusCell(null, i.column_index)}
-              title="표에서 이 컬럼으로 이동"
-            >
-              <strong>[{i.rule_code}]</strong> {i.message}
-            </button>
-          ))}
+          {definitionIssues.map((i) => {
+            // 메시지 앞의 '[컬럼 정의 수정 필요]' 같은 꼬리표는 제목으로, 나머지(판단 근거·수정 제안)는 접어 둔다
+            const m = /^\[([^\]]+)\]\s*/.exec(i.message);
+            const tag = m ? m[1] : "컬럼 정의 수정 필요";
+            const reason = m ? i.message.slice(m[0].length) : i.message;
+            return (
+              <details key={i.id} className={`alert spec-fix sev-border-${i.severity}`}>
+                <summary>
+                  <strong>[{i.rule_code}]</strong> {i.column_name} · {tag}
+                </summary>
+                <p className="spec-fix-reason">{reason}</p>
+                <button className="btn small" onClick={() => gridRef.current?.focusCell(null, i.column_index)}>
+                  표에서 이 컬럼으로 이동
+                </button>
+              </details>
+            );
+          })}
         </section>
       )}
 

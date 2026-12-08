@@ -31,6 +31,8 @@ class IssueRecord:
     value: str | None = None
     # 같은 규칙이 한 셀에 서로 다른 문제를 여러 개 낼 때 구분하는 안정적인 키 (검토해제 지문에 포함)
     variant: str = ""
+    # 자동으로 고칠 수 있는 경우 바꿀 값 (화면 편집에서 미리 채움). 사람이 판단해야 하면 None. 빈 문자열 = 비우기
+    suggestion: str | None = None
 
 
 @dataclass
@@ -71,10 +73,13 @@ class Rule(ABC):
         value: str | None = None,
         severity: Severity | None = None,
         variant: str = "",
+        suggestion: str | None = None,
     ) -> IssueRecord:
         column_name = None
         if col is not None and ctx is not None and col < len(ctx.table.header):
             column_name = ctx.table.header[col]
+        if suggestion is not None and suggestion == value:
+            suggestion = None  # 바꿀 게 없으면 제안하지 않음
         if value is not None and len(value) > MAX_VALUE_LENGTH:
             value = value[:MAX_VALUE_LENGTH] + "…"
         return IssueRecord(
@@ -86,4 +91,5 @@ class Rule(ABC):
             column_name=column_name,
             value=value,
             variant=variant,
+            suggestion=suggestion,
         )

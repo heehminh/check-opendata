@@ -156,6 +156,7 @@ export interface Issue {
   column_name: string | null;
   value: string | null;
   message: string;
+  suggestion: string | null; // 자동으로 고칠 수 있으면 바꿀 값 ('' = 비우기). null 이면 사람이 판단
   dismissed: boolean; // 담당자가 '문제 아님'으로 검토해제
   dismissal_reason: string | null;
 }

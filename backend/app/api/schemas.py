@@ -158,6 +158,7 @@ class IssueOut(ORMModel):
     column_name: str | None
     value: str | None
     message: str
+    suggestion: str | None = None
     dismissed: bool = False
     dismissal_reason: str | None = None
 

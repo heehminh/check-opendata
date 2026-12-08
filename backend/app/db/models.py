@@ -175,6 +175,8 @@ class Issue(Base):
     column_name: Mapped[str | None] = mapped_column(Text)
     value: Mapped[str | None] = mapped_column(Text)
     message: Mapped[str] = mapped_column(Text)
+    # 자동으로 고칠 수 있으면 바꿀 값 (화면 편집에서 미리 채움). None 이면 사람이 판단
+    suggestion: Mapped[str | None] = mapped_column(Text)
     # 규칙+컬럼+행 내용으로 만든 지문. 재검증/새 버전에서도 같은 문제를 같은 값으로 식별 → 검토해제 유지
     fingerprint: Mapped[str | None] = mapped_column(String(40))
 

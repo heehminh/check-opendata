@@ -72,6 +72,17 @@ def _after_first(value: str) -> str:
     return parts[1] if len(parts) > 1 else ""
 
 
+def _replace_first_token(value: str, new: str) -> str:
+    """첫 단어(시도명)만 바꾼 주소 (나머지 공백은 그대로)."""
+    v = value.strip()
+    token = _first_token(v)
+    return new + v[len(token):]
+
+
+def _replace_once(value: str, old: str, new: str) -> str | None:
+    return value.strip().replace(old, new, 1) if old in value else None
+
+
 def _split_glued(token: str) -> tuple[str, str] | None:
     """시도 표기 뒤에 시군구가 붙어 있으면 나눈다.
 
@@ -159,8 +170,10 @@ class SidoNameRule(Rule):
                     msg = (f"대부분 시와 구를 띄어 쓰는데({n_spaced}건) '{si}{gu}' 는 붙여 썼습니다. '{si} {gu}'"
                            if glued else
                            f"대부분 시와 구를 붙여 쓰는데({n_glued}건) '{si} {gu}' 는 띄어 썼습니다. '{si}{gu}'")
+                    old, new = (f"{si}{gu}", f"{si} {gu}") if glued else (f"{si} {gu}", f"{si}{gu}")
                     yield self.issue(f"시와 구 표기 혼용: 같은 컬럼에서 {msg} 로 맞추기를 권장합니다.",
-                                     row=r, col=sg.index, ctx=ctx, value=sg.values[r], variant="gu-space")
+                                     row=r, col=sg.index, ctx=ctx, value=sg.values[r], variant="gu-space",
+                                     suggestion=_replace_once(sg.values[r], old, new))
                 hit = SIDO_LOOKUP.get(sd.values[r].strip()) if sd and r < len(sd.values) else None
                 if sd and hit and hit[0].short not in SIGUNGU_OWNERS[si]:
                     yield self._pair_sido_mismatch(ctx, sg, sd, r, si, hit[1])
@@ -227,7 +240,7 @@ class SidoNameRule(Rule):
                 yield self.issue(
                     f"시도명 표기 혼용: 이 컬럼은 대부분 {CONVENTION_LABEL[major]}로 씁니다({conv_counts[major]}건). "
                     f"'{token}' 은(는) {STYLE_LABEL[style]}입니다. '{fixed}' 로 통일을 권장합니다.",
-                    row=r, col=p.index, ctx=ctx, value=v,
+                    row=r, col=p.index, ctx=ctx, value=v, suggestion=_replace_first_token(v, fixed),
                 )
             elif token in sido.aliases_full and full_forms[(sido.short, sido.full)]:
                 yield self.issue(
@@ -235,6 +248,7 @@ class SidoNameRule(Rule):
                     f"({full_forms[(sido.short, sido.full)]}건)과 옛 이름 '{token}'"
                     f"({full_forms[(sido.short, token)]}건)이 섞여 있습니다. '{sido.full}' 로 통일을 권장합니다.",
                     row=r, col=p.index, ctx=ctx, value=v, variant="old-name",
+                    suggestion=_replace_first_token(v, sido.full),
                 )
             yield from self._check_sigungu(ctx, p, r, sido, style, preferred_full)
 
@@ -252,7 +266,8 @@ class SidoNameRule(Rule):
             s, _ = SIDO_LOOKUP[suggestion]
             fixed = _form(s, major, preferred_full(s)) if major else suggestion
             yield self.issue(f"시도명 '{token}' 은(는) 존재하지 않습니다. '{fixed}' 의 오타로 보입니다.",
-                             row=r, col=p.index, ctx=ctx, value=v, severity=Severity.ERROR)
+                             row=r, col=p.index, ctx=ctx, value=v, severity=Severity.ERROR,
+                             suggestion=_replace_first_token(v, fixed))
         elif not has_sido:
             return
         elif parsed := parse_sigungu(v):
@@ -262,14 +277,18 @@ class SidoNameRule(Rule):
             if glued:
                 msg = (f"시도명 없이 '{token}' 으로 시작하고, 시와 구 사이 띄어쓰기도 없습니다. "
                        f"'{prefix}{si} {gu}' 처럼 써 주세요.")
+                spaced = _replace_once(v, f"{si}{gu}", f"{si} {gu}")
+                fix = f"{prefix}{spaced}" if spaced else None
             else:
                 how = f"'{prefix}{si}' 처럼" if prefix else "다른 주소처럼"
                 msg = f"시도명 없이 '{si}' 으로 시작합니다. {how} 시도명을 앞에 붙여 주세요."
-            yield self.issue(msg, row=r, col=p.index, ctx=ctx, value=v)
+                fix = f"{prefix}{v.strip()}" if prefix else None  # 시도가 하나로 정해질 때만
+            yield self.issue(msg, row=r, col=p.index, ctx=ctx, value=v, suggestion=fix)
             yield from self._gu_issue(ctx, p, r, si, gu)
         elif glued := _split_glued(token):
             yield self.issue(f"시도명과 시군구 사이에 띄어쓰기가 없습니다. '{token}' → '{glued[0]} {glued[1]}'",
-                             row=r, col=p.index, ctx=ctx, value=v)
+                             row=r, col=p.index, ctx=ctx, value=v,
+                             suggestion=_replace_first_token(v, f"{glued[0]} {glued[1]}"))
 
     def _check_sigungu(
         self, ctx: ValidationContext, p: ColumnProfile, r: int,
@@ -288,7 +307,8 @@ class SidoNameRule(Rule):
         si, gu, glued = parsed
         if glued:
             yield self.issue(f"시와 구 사이에 띄어쓰기가 없습니다. '{si}{gu}' → '{si} {gu}'",
-                             row=r, col=p.index, ctx=ctx, value=v, variant="gu-space")
+                             row=r, col=p.index, ctx=ctx, value=v, variant="gu-space",
+                             suggestion=_replace_once(v, f"{si}{gu}", f"{si} {gu}"))
         owners = SIGUNGU_OWNERS[si]
         if sido.short not in owners:
             owner = _only_owner(si)

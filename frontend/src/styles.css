@@ -501,3 +501,19 @@ main:focus { outline: none; }
   .version-row .field, .range-bar .field { min-width: 0; max-width: 100%; }
   .field .input { min-width: 0; flex: 1 1 0; text-overflow: ellipsis; }
 }
+
+/* 수정 모드: 의심 항목을 이전/다음으로 하나씩 고치기 */
+.edit-nav { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary-weak); }
+.edit-nav-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.edit-nav-head .spacer { flex: 1; }
+.edit-nav-pos { font-size: 14px; }
+.edit-nav-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.edit-nav-issues li { display: flex; gap: 6px; align-items: baseline; }
+.edit-nav-issues .dot { flex: none; transform: translateY(1px); }
+.edit-nav-issues .code { font-weight: 600; }
+.edit-nav-fix { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.edit-nav-fix code { overflow-wrap: anywhere; }
+.edit-nav-input { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; flex: 1 1 260px; min-width: 0; }
+.edit-nav-input .input { flex: 1; min-width: 0; }
+.edit-nav-input .input.is-changed { background: var(--edited-bg); }
+.ag-theme-quartz .cell-active { box-shadow: inset 0 0 0 2px var(--primary); }

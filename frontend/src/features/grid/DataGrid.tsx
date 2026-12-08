@@ -25,6 +25,10 @@ type RowData = { __i: number } & Record<string, string | number>;
 
 export interface DataGridHandle {
   focusCell: (row: number | null, col: number | null) => void;
+  /** 셀이 보이게 스크롤하고 깜빡이기만 한다 (키보드 포커스는 옮기지 않음 — 다른 입력 창에서 계속 입력) */
+  revealCell: (row: number, col: number | null) => void;
+  /** 셀 값을 바꾼다. 직접 수정한 것과 같이 onEdit 이 불린다 (지금 받아 둔 구간의 행만) */
+  setValues: (edits: { row: number; col: number; value: string }[]) => void;
   selectedRows: () => number[];
 }
 
@@ -44,6 +48,8 @@ interface Props {
   notedRows?: Set<number>;
   /** 처음 그릴 때 스크롤해 둘 위치 (메모 화면에서 이동해 온 경우) */
   initialFocus?: { row: number; col: number | null } | null;
+  /** 수정 모드에서 지금 고치는 곳 (테두리 강조). col 이 null 이면 행 번호 칸 */
+  activeCell?: { row: number; col: number | null } | null;
 }
 
 const colId = (c: number) => `c${c}`;
@@ -90,6 +96,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
     notedCells,
     notedRows,
     initialFocus,
+    activeCell,
   },
   ref,
 ) {
@@ -112,8 +119,8 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
   );
 
   // 셀 스타일/툴팁 계산에 필요한 최신 상태는 ref 로 전달 (columnDefs 를 매번 다시 만들지 않기 위함)
-  const state = useRef({ index, pendingEdits, deletedRows, changedCells, notedCells, notedRows });
-  state.current = { index, pendingEdits, deletedRows, changedCells, notedCells, notedRows };
+  const state = useRef({ index, pendingEdits, deletedRows, changedCells, notedCells, notedRows, activeCell });
+  state.current = { index, pendingEdits, deletedRows, changedCells, notedCells, notedRows, activeCell };
 
   const columnDefs = useMemo<ColDef<RowData>[]>(() => {
     const profiles = new Map<number, ColumnProfile>(table.columns.map((p) => [p.index, p]));
@@ -135,6 +142,8 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
         if (sev) classes.push(`cell-${sev}`);
         if (state.current.deletedRows.has(i)) classes.push("row-deleted-num");
         if (state.current.notedRows?.has(i)) classes.push("cell-noted");
+        const a = state.current.activeCell;
+        if (a && a.row === i && a.col === null) classes.push("cell-active");
         return classes.join(" ");
       },
       cellRenderer: BadgeCell,
@@ -198,6 +207,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
       if (s.deletedRows.has(i)) classes.push("row-deleted");
       if (c >= table.header.length) classes.push("cell-extra");
       if (s.notedCells?.has(key)) classes.push("cell-noted");
+      if (s.activeCell && s.activeCell.row === i && s.activeCell.col === c) classes.push("cell-active");
       return classes.join(" ");
     }
   }, [table, width, editable, index]);
@@ -205,7 +215,7 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
   // 상태 변경 시 셀 클래스 다시 계산
   useEffect(() => {
     apiRef.current?.refreshCells({ force: true });
-  }, [index, pendingEdits, deletedRows, changedCells, notedCells, notedRows]);
+  }, [index, pendingEdits, deletedRows, changedCells, notedCells, notedRows, activeCell]);
 
   useEffect(() => {
     apiRef.current?.onFilterChanged();
@@ -228,6 +238,20 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
       api.ensureColumnVisible(target, "middle");
       api.setFocusedCell(node.rowIndex, target);
       api.flashCells({ rowNodes: [node], columns: col !== null ? [target] : undefined });
+    },
+    revealCell(row, col) {
+      const api = apiRef.current;
+      const node = api?.getRowNode(String(row));
+      if (!api || !node || node.rowIndex === null) return;
+      api.ensureNodeVisible(node, "middle");
+      const target = col !== null ? colId(col) : "__row";
+      api.ensureColumnVisible(target, "middle");
+      api.flashCells({ rowNodes: [node], columns: col !== null ? [target] : undefined });
+    },
+    setValues(edits) {
+      const api = apiRef.current;
+      if (!api) return;
+      for (const e of edits) api.getRowNode(String(e.row))?.setDataValue(colId(e.col), e.value);
     },
     selectedRows() {
       return apiRef.current?.getSelectedRows().map((r) => r.__i) ?? [];

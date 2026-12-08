@@ -134,10 +134,11 @@ class SpecDataTypeRule(Rule):
                 continue
             for r, raw in comma:
                 yield self.issue(f"'{spec.name}' 은(는) 숫자형(NUMERIC)인데 천단위 쉼표가 들어 있습니다.",
-                                 row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING)
+                                 row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING,
+                                 suggestion=raw.strip().replace(",", ""))
             for r, raw in missing:
                 yield self.issue(f"'{spec.name}' 은(는) 숫자형(NUMERIC)인데 결측을 '{raw.strip()}' 로 표기했습니다.",
-                                 row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING)
+                                 row=r, col=i, ctx=ctx, value=raw, severity=Severity.WARNING, suggestion="")
             for r, raw in text:
                 yield self.issue(f"'{spec.name}' 은(는) 포털에 숫자형(NUMERIC)으로 정의돼 있는데 숫자가 아닙니다.",
                                  row=r, col=i, ctx=ctx, value=raw)

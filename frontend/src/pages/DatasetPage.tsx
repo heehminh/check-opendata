@@ -19,7 +19,8 @@ import { Icon } from "@/components/Icon";
 import { ListLink } from "@/components/ListLink";
 import { ManualCheck } from "@/components/ManualCheck";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
-import { buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
+import { buildStops, EditNavigator } from "@/features/edit/EditNavigator";
+import { bestSuggestion, buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
 import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
 import { type NoteTarget, NotesCard } from "@/features/notes/NotesCard";
 import { displayRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
@@ -255,6 +256,9 @@ function VersionWorkspace({
   const [pendingEdits, setPendingEdits] = useState<Map<string, string>>(new Map());
   const [deletedRows, setDeletedRows] = useState<Set<number>>(new Set());
   const [note, setNote] = useState("");
+  // 수정 모드에서 하나씩 들르는 의심 항목의 현재 위치, 참고 항목 포함 여부
+  const [navPos, setNavPos] = useState(0);
+  const [navInfo, setNavInfo] = useState(false);
   const [gridKey, setGridKey] = useState(0);
   const [cellFocus, setCellFocus] = useState<CellFocus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -271,6 +275,21 @@ function VersionWorkspace({
   const upload = useUpload(dataset.id);
 
   const index = useMemo(() => buildIssueIndex(issuesData?.issues ?? []), [issuesData]);
+  /** 받아 둔 구간의 행 범위 [시작, 끝) */
+  const rowRange = useMemo<[number, number]>(
+    () => (table ? [table.offset, table.offset + table.rows.length] : [0, 0]),
+    [table],
+  );
+  const stops = useMemo(
+    () => buildStops(issuesData?.issues ?? [], table?.header ?? [], rowRange, navInfo),
+    [issuesData, table, rowRange, navInfo],
+  );
+  const outsideCount = useMemo(() => {
+    if (!table || table.total <= table.rows.length) return 0;
+    const all = buildStops(issuesData?.issues ?? [], table.header, [0, Number.MAX_SAFE_INTEGER], navInfo);
+    return all.length - stops.length;
+  }, [issuesData, table, navInfo, stops]);
+
   /** 포털 컬럼 정의 규칙(C…)의 컬럼 단위 이슈 = 데이터가 아니라 정의·표기 형식을 고쳐야 하는 경우 */
   const definitionIssues = useMemo(
     () =>
@@ -336,10 +355,15 @@ function VersionWorkspace({
         (i) => i.row_index === row && (i.column_index === null || col === null || i.column_index === col),
       );
       if (!hasIssues) return;
+      if (editMode) {
+        // 수정 중 표에서 셀을 고르면 하나씩 고치기 위치도 그 셀로
+        const pos = stops.findIndex((s) => s.row === row && (s.col === col || (col === null && s.col === null)));
+        if (pos >= 0) setNavPos(pos);
+      }
       const colName = col === null ? null : (table?.header[col] ?? `${col + 1}번째 열`);
       setCellFocus({ row, col, label: colName ? `${displayRow(row)}행 · ${colName}` : `${displayRow(row)}행` });
     },
-    [issuesData, table],
+    [issuesData, table, editMode, stops],
   );
 
   const onEdit = useCallback(
@@ -355,6 +379,45 @@ function VersionWorkspace({
     [table],
   );
 
+  const originalValue = useCallback(
+    (row: number, col: number) => table?.rows[row - (table?.offset ?? 0)]?.[col] ?? "",
+    [table],
+  );
+  const currentValue = (row: number, col: number) => pendingEdits.get(cellKey(row, col)) ?? originalValue(row, col);
+
+  /** 표의 셀 값을 바꾼다 (표와 변경 목록을 함께 갱신) */
+  const setCellValue = (row: number, col: number, value: string) => {
+    onEdit(row, col, value);
+    gridRef.current?.setValues([{ row, col, value }]);
+  };
+
+  const moveNav = (pos: number) => {
+    setNavPos(pos);
+    const s = stops[pos];
+    if (s) gridRef.current?.revealCell(s.row, s.col);
+  };
+
+  /** '화면에서 수정': 자동으로 고칠 수 있는 셀은 제안 값으로 미리 바꿔 두고, 첫 의심 항목으로 이동 */
+  const startEditing = () => {
+    setEditMode(true);
+    setNavPos(0);
+    const edits: { row: number; col: number; value: string }[] = [];
+    for (const [key, issues] of index.byCell) {
+      const [row, col] = key.split(":").map(Number);
+      if (row < rowRange[0] || row >= rowRange[1]) continue;
+      const value = bestSuggestion(issues);
+      if (value !== null && value !== originalValue(row, col)) edits.push({ row, col, value });
+    }
+    gridRef.current?.setValues(edits);
+    setNotice(
+      edits.length
+        ? `자동으로 고칠 수 있는 ${formatNumber(edits.length)}칸을 제안 값으로 바꿔 두었습니다 (초록 표시). ` +
+            "아래에서 '다음'을 눌러 하나씩 확인하고, 제안 없는 항목은 직접 고치세요."
+        : "자동으로 고칠 수 있는 칸은 없습니다. 아래에서 '다음'을 눌러 의심 항목을 하나씩 확인하세요.",
+    );
+    if (stops[0]) gridRef.current?.revealCell(stops[0].row, stops[0].col);
+  };
+
   const resetEdits = () => {
     setPendingEdits(new Map());
     setDeletedRows(new Set());
@@ -362,6 +425,14 @@ function VersionWorkspace({
     setNotice(null);
     setGridKey((k) => k + 1); // 그리드 값을 원래대로 되돌림
   };
+
+  const toggleDeleted = (row: number) =>
+    setDeletedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(row)) next.delete(row);
+      else next.add(row);
+      return next;
+    });
 
   const markDeleted = () => {
     const rows = gridRef.current?.selectedRows() ?? [];
@@ -462,7 +533,7 @@ function VersionWorkspace({
         <div className="actions">
           {!editMode ? (
             <>
-              <button className="btn primary" onClick={() => setEditMode(true)}>
+              <button className="btn primary" onClick={startEditing} disabled={!table}>
                 <Icon name="edit" />
                 화면에서 수정
               </button>
@@ -556,6 +627,24 @@ function VersionWorkspace({
           <p className="error-text" role="alert">
             {(save.error ?? upload.error ?? revalidate.error)?.message}
           </p>
+        )}
+        {editMode && table && (
+          <EditNavigator
+            stops={stops}
+            position={Math.min(navPos, Math.max(stops.length - 1, 0))}
+            onMove={moveNav}
+            includeInfo={navInfo}
+            onIncludeInfo={(v) => {
+              setNavInfo(v);
+              setNavPos(0);
+            }}
+            outsideCount={outsideCount}
+            original={originalValue}
+            current={currentValue}
+            deleted={(row) => deletedRows.has(row)}
+            onSetValue={setCellValue}
+            onToggleDelete={toggleDeleted}
+          />
         )}
         {notice && (
           <p className="notice" role="status">
@@ -670,6 +759,7 @@ function VersionWorkspace({
                 notedCells={notedCells}
                 notedRows={notedRows}
                 initialFocus={gridFocus}
+                activeCell={editMode ? (stops[Math.min(navPos, stops.length - 1)] ?? null) : null}
               />
             </>
           )}

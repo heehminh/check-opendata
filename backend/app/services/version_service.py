@@ -136,6 +136,7 @@ def run_validation(db: Session, version: DatasetVersion, table: Table | None = N
             "column_name": i.column_name,
             "value": i.value,
             "message": i.message,
+            "suggestion": i.suggestion,
             "fingerprint": dismissal_service.fingerprint(i, table),
         }
         for i in result.issues

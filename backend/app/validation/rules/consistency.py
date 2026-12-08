@@ -107,7 +107,7 @@ class CategoryVariantRule(Rule):
                     s = v.strip()
                     if s in variants and s != major:
                         yield self.issue(f"같은 값으로 보이는 '{major}' 와 표기가 다릅니다.", row=r, col=p.index,
-                                         ctx=ctx, value=v)
+                                         ctx=ctx, value=v, suggestion=major)
 
 
 def _fmt(x: float) -> str:

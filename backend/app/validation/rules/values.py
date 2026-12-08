@@ -1,5 +1,6 @@
 """값 규칙: 누락, 타입 불일치, 공백, 날짜, 표기 형식, 결측 표기."""
 
+import re
 from collections.abc import Iterator
 
 from app.core.config import get_settings
@@ -149,11 +150,13 @@ class WhitespaceRule(Rule):
                 stripped = v.strip()
                 if not stripped:
                     continue
+                # 두 문제가 다 있어도 각각의 제안은 둘 다 고친 값 (어느 쪽을 먼저 적용해도 같은 결과)
+                fixed = re.sub(r" {2,}", " ", stripped)
                 if v != stripped:
-                    yield self.issue("값 앞뒤에 공백이 있습니다.", row=r, col=c, ctx=ctx, value=v)
+                    yield self.issue("값 앞뒤에 공백이 있습니다.", row=r, col=c, ctx=ctx, value=v, suggestion=fixed)
                 if "  " in stripped:
                     yield self.issue("연속된 공백이 있습니다.", row=r, col=c, ctx=ctx, value=v,
-                                     severity=Severity.INFO, variant="double-space")
+                                     severity=Severity.INFO, variant="double-space", suggestion=fixed)
 
 
 @register
@@ -193,6 +196,7 @@ class InvalidDateRule(Rule):
                 yield self.issue(
                     f"'{p.name}' 의 무기한 표기가 섞여 있습니다: {kinds}. {major}-12-31 로 통일을 권장합니다.",
                     row=r, col=p.index, ctx=ctx, value=v, severity=Severity.WARNING,
+                    suggestion=v.strip().replace(str(cls.year), str(major), 1),
                 )
 
 
@@ -213,7 +217,7 @@ class FormatConsistencyRule(Rule):
                 if cls.type == p.inferred_type and cls.fmt is not None and cls.fmt != major:
                     yield self.issue(
                         f"'{p.name}' 컬럼의 주된 표기({_fmt_label(major)})와 다른 표기({_fmt_label(cls.fmt)})입니다.",
-                        row=r, col=p.index, ctx=ctx, value=v,
+                        row=r, col=p.index, ctx=ctx, value=v, suggestion=convert_format(v, major),
                     )
 
 
@@ -231,7 +235,31 @@ class MissingTokenRule(Rule):
                 if is_missing_token(v):
                     sev = Severity.WARNING if p.inferred_type != ValueType.TEXT else Severity.INFO
                     yield self.issue(f"결측을 '{v.strip()}' 로 표기했습니다.", row=r, col=p.index, ctx=ctx,
-                                     value=v, severity=sev)
+                                     value=v, severity=sev, suggestion="")
+
+
+_DATE_PARTS = re.compile(r"^(\d{4})[-./](\d{1,2})(?:[-./](\d{1,2}))?\.?(.*)$")
+
+
+def convert_format(raw: str, target: str) -> str | None:
+    """값을 컬럼의 주된 표기 형식(V005 의 fmt)으로 바꾼다. 바꿀 수 없으면 None.
+
+    'plain' ↔ 'comma' (천단위 쉼표), 날짜·연월·일시는 구분자와 두 자리 월·일을 주된 형식에 맞춘다.
+    """
+    v = raw.strip()
+    if target == "plain":
+        return v.replace(",", "")
+    if target == "comma":
+        sign = v[0] if v[:1] in "+-" else ""
+        int_part, dot, frac = v.lstrip("+-").partition(".")
+        return f"{sign}{int(int_part):,}{dot}{frac}" if int_part.isdigit() else None
+    m = _DATE_PARTS.match(v)
+    sep = re.match(r"YYYY([-./])MM", target)
+    if not m or not sep:
+        return None
+    y, mo, d, rest = m.groups()
+    parts = [y, mo.zfill(2)] + ([d.zfill(2)] if d else [])
+    return sep.group(1).join(parts) + rest
 
 
 def _fmt_label(fmt: str) -> str:

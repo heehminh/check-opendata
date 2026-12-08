@@ -119,8 +119,11 @@ class ControlCharRule(Rule):
     def check(self, ctx: ValidationContext) -> Iterator[IssueRecord]:
         for r, row in enumerate(ctx.table.rows):
             for c, v in enumerate(row):
+                # 두 문제가 다 있어도 각각의 제안은 둘 다 고친 값 (제어문자 제거, 줄바꿈 → 공백)
+                fixed = re.sub(r"\s*[\r\n]+\s*", " ", _CONTROL_CHARS.sub("", v)).strip()
                 if _CONTROL_CHARS.search(v):
                     yield self.issue("보이지 않는 제어문자가 포함되어 있습니다.", row=r, col=c, ctx=ctx,
-                                     value=repr(v), severity=Severity.ERROR)
+                                     value=repr(v), severity=Severity.ERROR, suggestion=fixed)
                 if "\n" in v or "\r" in v:
-                    yield self.issue("셀 안에 줄바꿈이 있습니다.", row=r, col=c, ctx=ctx, value=v, variant="newline")
+                    yield self.issue("셀 안에 줄바꿈이 있습니다.", row=r, col=c, ctx=ctx, value=v, variant="newline",
+                                     suggestion=fixed)

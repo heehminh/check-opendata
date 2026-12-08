@@ -61,6 +61,14 @@ export function describe(issues: Issue[] | undefined): string | undefined {
   return issues.length > 1 ? [`의심 사유 ${issues.length}건`, ...lines].join("\n") : lines[0].slice(2);
 }
 
+/** 셀의 이슈 중 가장 심각한 것의 수정 제안값 (없으면 null) */
+export function bestSuggestion(issues: Issue[] | undefined): string | null {
+  const withFix = (issues ?? []).filter((i) => i.suggestion !== null && !i.dismissed);
+  if (!withFix.length) return null;
+  withFix.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  return withFix[0].suggestion;
+}
+
 /** 한 셀에 걸리는 이슈: 셀 단위 + 그 행 전체에 대한 이슈 */
 export function issuesForCell(index: IssueIndex, row: number, col: number | null): Issue[] {
   const cell = col === null ? [] : (index.byCell.get(cellKey(row, col)) ?? []);

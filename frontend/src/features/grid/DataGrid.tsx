@@ -27,7 +27,10 @@ export interface DataGridHandle {
   focusCell: (row: number | null, col: number | null) => void;
   /** 셀이 보이게 스크롤하고 깜빡이기만 한다 (키보드 포커스는 옮기지 않음 — 다른 입력 창에서 계속 입력) */
   revealCell: (row: number, col: number | null) => void;
-  /** 셀 값을 바꾼다. 직접 수정한 것과 같이 onEdit 이 불린다 (지금 받아 둔 구간의 행만) */
+  /**
+   * 표에 보이는 셀 값만 바꾼다 (지금 받아 둔 구간의 행만). 한 번의 트랜잭션으로 처리하고 onEdit 은 부르지 않는다:
+   * 변경 목록(pendingEdits)은 부른 쪽이 한 번에 갱신 (셀마다 onEdit → Map 복사가 일어나면 수만 칸에서 O(N²))
+   */
   setValues: (edits: { row: number; col: number; value: string }[]) => void;
   selectedRows: () => number[];
 }
@@ -253,8 +256,19 @@ export const DataGrid = forwardRef<DataGridHandle, Props>(function DataGrid(
     },
     setValues(edits) {
       const api = apiRef.current;
-      if (!api) return;
-      for (const e of edits) api.getRowNode(String(e.row))?.setDataValue(colId(e.col), e.value);
+      if (!api || !edits.length) return;
+      const updated = new Map<number, RowData>();
+      for (const e of edits) {
+        let data = updated.get(e.row);
+        if (!data) {
+          const node = api.getRowNode(String(e.row));
+          if (!node?.data) continue;
+          data = { ...node.data };
+          updated.set(e.row, data);
+        }
+        data[colId(e.col)] = e.value;
+      }
+      if (updated.size) api.applyTransaction({ update: [...updated.values()] });
     },
     selectedRows() {
       return apiRef.current?.getSelectedRows().map((r) => r.__i) ?? [];

@@ -293,25 +293,33 @@ class SpecFormatRule(Rule):
                 if not matcher.check(v):
                     bad.append((r, raw))
 
-            bad_values = [raw for _, raw in bad]
-            if matcher.digit_mask:
-                reason = _overflow_reason(ctx, bad_values, len(checked))
-            else:
-                reason = "값 대부분이 정의와 맞지 않아" if _column_wide(ctx, len(bad), len(checked)) else None
+            # 정의 문제로 볼 근거가 되는 위반(wide). 숫자 자릿수 마스크에서 과반이 아니면, 자릿수만 넘친 숫자만 근거로 삼는다:
+            # 숫자가 아닌 값(문자형 컬럼의 '미정' 등)은 정의가 좁은 게 아니라 형식 자체가 틀린 것이라 셀마다 표시
+            wide: list[tuple[int, str]] = []
+            reason: str | None = None
+            if _column_wide(ctx, len(bad), len(checked)):
+                wide, reason = bad, "값 대부분이 정의와 맞지 않아"
+            elif matcher.digit_mask:
+                wide = [(r, raw) for r, raw in bad if _is_number(raw.strip())]
+                reason = _overflow_reason(ctx, [raw for _, raw in wide], len(checked))
+            suggested = _suggest_format(matcher, checked, [raw for _, raw in wide]) if reason else ""
+            if reason and _same_format(suggested, spec.format):
+                reason = None  # 제안이 지금 정의와 같으면 정의를 고칠 문제가 아님 → 셀마다 표시
             if reason:
-                suggested = _suggest_format(matcher, checked, bad_values)
-                share = f"값의 {_pct(len(bad), len(checked))}({len(bad):,}/{len(checked):,}건)"
+                share = f"값의 {_pct(len(wide), len(checked))}({len(wide):,}/{len(checked):,}건)"
                 _record_fix(ctx, self.code, i, spec, kind="definition", field="표현방식",
                             current=spec.format or "", suggested=suggested,
-                            violations=len(bad), checked=len(checked))
-                examples = _examples([raw for _, raw in bad])
+                            violations=len(wide), checked=len(checked))
+                examples = _examples([raw for _, raw in wide])
                 yield self.issue(
                     f"{DEFINITION_TAG} '{spec.name}' 의 표현방식은 '{spec.format}'({matcher.label})로 정의돼 있지만 "
                     f"{share}가 맞지 않습니다 (예: {examples}). {reason} 데이터가 아니라 정의가 실제 값과 맞지 않는 "
                     f"것으로 보여요 — 표현방식을 '{suggested}' 로 수정하는 것을 권장합니다.",
                     col=i, ctx=ctx, value=examples, variant=COLUMN_WIDE_VARIANT,
                 )
-                continue
+                # 정의 문제로 묶은 위반은 빼고, 남은 위반(숫자가 아닌 값 등)만 셀마다 표시
+                in_wide = {r for r, _ in wide}
+                bad = [(r, raw) for r, raw in bad if r not in in_wide]
             for r, raw in bad:
                 yield self.issue(
                     f"'{spec.name}' 의 표현방식은 '{spec.format}'({matcher.label}) 인데 이 값은 맞지 않습니다.",
@@ -361,7 +369,20 @@ def _suggest_format(matcher: _FormatMatcher, values: list[str], bad: list[str]) 
     if matcher.digit_mask:
         max_int = max_frac = 0
         for v in values:
+            if not _is_number(v):
+                continue  # 숫자가 아닌 값('미정' 등)의 글자 수를 자릿수로 세지 않는다
             int_part, _, frac_part = v.replace(",", "").lstrip("+-").partition(".")
             max_int, max_frac = max(max_int, len(int_part)), max(max_frac, len(frac_part))
         return "9" * max(max_int, 1) + ("." + "9" * max_frac if max_frac else "")
     return Counter(_shape(v) for v in bad).most_common(1)[0][0]
+
+
+def _same_format(suggested: str, current: str | None) -> bool:
+    """제안한 표현방식이 지금 정의와 사실상 같은지 (숫자 마스크는 정수·소수 최대 자릿수로 비교)."""
+    cur = (current or "").replace(" ", "")
+    if suggested == cur:
+        return True
+    a, b = suggested.split("|"), cur.split("|")
+    if all(_DIGIT_MASK.match(x) for x in a + b):
+        return _digit_mask_limits(a) == _digit_mask_limits(b)
+    return False

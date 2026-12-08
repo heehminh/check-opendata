@@ -20,7 +20,7 @@ import { ListLink } from "@/components/ListLink";
 import { ManualCheck } from "@/components/ManualCheck";
 import { DataGrid, type DataGridHandle } from "@/features/grid/DataGrid";
 import { buildStops, EditNavigator } from "@/features/edit/EditNavigator";
-import { bestSuggestion, buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
+import { autoFixSuggestion, buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
 import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
 import { type NoteTarget, NotesCard } from "@/features/notes/NotesCard";
 import { displayRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
@@ -387,11 +387,22 @@ function VersionWorkspace({
   );
   const currentValue = (row: number, col: number) => pendingEdits.get(cellKey(row, col)) ?? originalValue(row, col);
 
-  /** 표의 셀 값을 바꾼다 (표와 변경 목록을 함께 갱신) */
-  const setCellValue = (row: number, col: number, value: string) => {
-    onEdit(row, col, value);
-    gridRef.current?.setValues([{ row, col, value }]);
+  /** 여러 셀 값을 한 번에 바꾼다 (변경 목록은 한 번만 복사해 갱신하고, 표는 한 번의 트랜잭션으로) */
+  const applyEdits = (edits: { row: number; col: number; value: string }[]) => {
+    if (!edits.length) return;
+    setPendingEdits((prev) => {
+      const next = new Map(prev);
+      for (const e of edits) {
+        if (e.value === originalValue(e.row, e.col)) next.delete(cellKey(e.row, e.col));
+        else next.set(cellKey(e.row, e.col), e.value);
+      }
+      return next;
+    });
+    gridRef.current?.setValues(edits);
   };
+
+  /** 표의 셀 값을 바꾼다 (표와 변경 목록을 함께 갱신) */
+  const setCellValue = (row: number, col: number, value: string) => applyEdits([{ row, col, value }]);
 
   const moveNav = (pos: number) => {
     setNavPos(pos);
@@ -415,7 +426,8 @@ function VersionWorkspace({
   };
 
   /**
-   * '화면에서 수정': 자동으로 고칠 수 있는 셀은 제안 값으로 미리 바꿔 두고 의심 항목으로 이동.
+   * '화면에서 수정': 확실히 고칠 수 있는 셀(공백·줄바꿈·제어문자·천단위 쉼표)만 제안 값으로 미리 바꿔 두고 의심 항목으로 이동.
+   * 그 밖의 제안(표기 통일, 주소 오타 추정, 결측 → 빈칸 등)은 '제안 값 넣기'로 하나씩 확인한 뒤에만 적용한다.
    * from 을 주면 그 위치부터 (다른 행 구간이면 구간을 받아 온 뒤 시작). 이미 수정 중이면 위치만 옮긴다
    */
   const startEditing = (from: { row: number; col: number | null } | null = null) => {
@@ -439,15 +451,15 @@ function VersionWorkspace({
     for (const [key, issues] of index.byCell) {
       const [row, col] = key.split(":").map(Number);
       if (row < rowRange[0] || row >= rowRange[1]) continue;
-      const value = bestSuggestion(issues);
+      const value = autoFixSuggestion(issues);
       if (value !== null && value !== originalValue(row, col)) edits.push({ row, col, value });
     }
-    gridRef.current?.setValues(edits);
+    applyEdits(edits);
     setNotice(
       edits.length
-        ? `자동으로 고칠 수 있는 ${formatNumber(edits.length)}칸을 제안 값으로 바꿔 두었습니다 (초록 표시). ` +
-            "아래에서 '다음'을 눌러 하나씩 확인하고, 제안 없는 항목은 직접 고치세요."
-        : "자동으로 고칠 수 있는 칸은 없습니다. 아래에서 '다음'을 눌러 의심 항목을 하나씩 확인하세요.",
+        ? `공백·줄바꿈·제어문자·천단위 쉼표처럼 확실히 고칠 수 있는 ${formatNumber(edits.length)}칸을 미리 바꿔 ` +
+            "두었습니다 (초록 표시). 아래에서 '다음'을 눌러 하나씩 확인하고, 다른 제안은 '제안 값 넣기'로 적용하세요."
+        : "미리 고쳐 둘 칸은 없습니다. 아래에서 '다음'을 눌러 의심 항목을 하나씩 확인하세요.",
     );
   };
 

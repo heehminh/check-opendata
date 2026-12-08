@@ -69,6 +69,22 @@ export function bestSuggestion(issues: Issue[] | undefined): string | null {
   return withFix[0].suggestion;
 }
 
+/**
+ * 확인 없이 미리 채워도 되는 수정인지: 값의 뜻은 그대로 두고 표기만 고치는 결정적인 것만.
+ * V003 앞뒤·연속 공백, S005 줄바꿈·제어문자, C002 숫자형의 천단위 쉼표 제거.
+ * (C002 의 결측 표기 → 빈칸, 표기 통일·주소 오타 추정 등은 사람이 확인해야 하므로 제외)
+ */
+export function isAutoFix(issue: Issue): boolean {
+  if (issue.suggestion === null || issue.dismissed) return false;
+  if (issue.rule_code === "V003" || issue.rule_code === "S005") return true;
+  return issue.rule_code === "C002" && issue.suggestion !== "";
+}
+
+/** 셀의 이슈 중 미리 채워도 되는 수정 제안값 (가장 심각한 것, 없으면 null) */
+export function autoFixSuggestion(issues: Issue[] | undefined): string | null {
+  return bestSuggestion((issues ?? []).filter(isAutoFix));
+}
+
 /** 한 셀에 걸리는 이슈: 셀 단위 + 그 행 전체에 대한 이슈 */
 export function issuesForCell(index: IssueIndex, row: number, col: number | null): Issue[] {
   const cell = col === null ? [] : (index.byCell.get(cellKey(row, col)) ?? []);

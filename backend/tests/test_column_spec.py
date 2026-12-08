@@ -208,3 +208,31 @@ def test_many_distinct_overflows_are_definition_issue_even_if_rare() -> None:
     result = _tids(["5"] * 9900 + [str(10 + i) for i in range(100)])  # 서로 다른 100건 = 1%
     [c003] = [i for i in result.issues if i.rule_code == "C003"]
     assert c003.row_index is None and "100건이나 돼" in c003.message
+
+
+# ---- 숫자 자릿수 표현방식(C004): 숫자가 아닌 값은 정의 문제의 근거가 아님 ----
+
+def _masked(values: list[str]):
+    """문자형 컬럼에 숫자 자릿수 표현방식(9999)이 정의된 경우."""
+    meta = {"columns": [{"name": "코드", "data_type": "가변문자형(VARCHAR)", "format": "9999"}]}
+    data = "코드\n" + "\n".join(values) + "\n"
+    return validate(read_csv(data.encode()), Settings(), portal_meta=meta)
+
+
+def test_repeated_non_numeric_in_digit_mask_stays_cell_level() -> None:
+    # '미정' 이 반복돼도 자릿수가 넘친 게 아니라 형식이 틀린 값 → '9999 → 9999' 같은 무의미한 정의 수정 제안 금지
+    result = _masked(["1234"] * 98 + ["미정", "미정"])
+    c004 = [i for i in result.issues if i.rule_code == "C004"]
+    assert [i.value for i in c004] == ["미정", "미정"] and all(i.row_index is not None for i in c004)
+    assert result.summary["spec_fixes"] == []
+
+
+def test_digit_overflow_is_definition_issue_but_non_numeric_still_flagged() -> None:
+    # 자릿수만 넘친 값 반복 → 정의 문제(실제 최대 자릿수로 제안). 섞여 있는 숫자 아닌 값은 따로 셀마다 표시
+    result = _masked(["1234"] * 96 + ["12345", "12345", "미정", "A-1"])
+    c004 = [i for i in result.issues if i.rule_code == "C004"]
+    [wide] = [i for i in c004 if i.row_index is None]
+    assert "'99999' 로 수정" in wide.message and "미정" not in wide.message
+    assert sorted(i.value for i in c004 if i.row_index is not None) == ["A-1", "미정"]
+    [fix] = result.summary["spec_fixes"]
+    assert (fix["suggested"], fix["violations"]) == ("99999", 2)

@@ -18,6 +18,7 @@ export function RulesPage() {
           <h2>검증 규칙</h2>
           <span className="muted small">규칙마다 기본 심각도가 있으며, 상황에 따라 낮거나 높게 표시될 수 있습니다.</span>
         </div>
+        <div className="table-wrap">
         <table className="table">
           <thead>
             <tr>
@@ -44,6 +45,7 @@ export function RulesPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

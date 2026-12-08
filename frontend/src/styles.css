@@ -217,7 +217,7 @@ input[type="search"].input { width: 240px; }
 .progress-bar { position: absolute; inset: 0 auto 0 0; background: var(--primary-weak); border-right: 2px solid var(--primary); transition: width 0.4s; }
 .progress span { position: relative; padding: 0 10px; line-height: 22px; font-size: 12px; font-weight: 600; }
 
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; } /* position: .sr-only(absolute)가 영역 밖으로 새어 페이지 가로폭을 늘리지 않게 */
 .table-wrap.loading { opacity: 0.6; }
 .table { width: 100%; border-collapse: collapse; }
 .table th {
@@ -498,4 +498,6 @@ main:focus { outline: none; }
   .toolbar form { flex: 1 1 100%; }
   input[type="search"].input { width: 100%; }
   .grid { height: 70vh; }
+  .version-row .field, .range-bar .field { min-width: 0; max-width: 100%; }
+  .field .input { min-width: 0; flex: 1 1 0; text-overflow: ellipsis; }
 }

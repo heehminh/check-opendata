@@ -252,7 +252,9 @@ def convert_format(raw: str, target: str) -> str | None:
     if target == "comma":
         sign = v[0] if v[:1] in "+-" else ""
         int_part, dot, frac = v.lstrip("+-").partition(".")
-        return f"{sign}{int(int_part):,}{dot}{frac}" if int_part.isdigit() else None
+        if not int_part.isdigit() or (len(int_part) > 1 and int_part.startswith("0")):
+            return None  # 앞자리 0('007')은 쉼표를 넣으면 0 이 사라지므로 사람이 판단
+        return f"{sign}{int(int_part):,}{dot}{frac}"
     m = _DATE_PARTS.match(v)
     sep = re.match(r"YYYY([-./])MM", target)
     if not m or not sep:

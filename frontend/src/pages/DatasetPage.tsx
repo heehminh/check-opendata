@@ -261,6 +261,14 @@ function VersionWorkspace({
   const [navInfo, setNavInfo] = useState(false);
   // 다른 행 구간의 항목부터 수정하려고 구간을 바꾸는 중이면 그 위치 (새 구간이 그려지면 수정 시작)
   const [pendingStart, setPendingStart] = useState<{ row: number; col: number | null } | null>(null);
+  // 다른 이유로 구간이 바뀌면(구간 선택, 셀 이동) 기다리던 시작 위치는 버린다 — 나중에 그 구간을 열 때 갑자기 수정 시작 방지
+  useEffect(() => {
+    setPendingStart((p) => (p && chunkStart(p.row) !== offset ? null : p));
+  }, [offset]);
+  // 확실한 수정을 미리 채워 둔 구간의 offset (수정 모드에서 구간마다 한 번씩)
+  const prefilledOffset = useRef<number | null>(null);
+  // 내비게이터 입력 창으로 포커스를 옮길 때만 올린다 (표에서 셀을 고른 경우엔 포커스를 빼앗지 않음)
+  const [navFocus, setNavFocus] = useState(0);
   const [gridKey, setGridKey] = useState(0);
   const [cellFocus, setCellFocus] = useState<CellFocus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -406,6 +414,7 @@ function VersionWorkspace({
 
   const moveNav = (pos: number) => {
     setNavPos(pos);
+    setNavFocus((k) => k + 1);
     const s = stops[pos];
     if (s) gridRef.current?.revealCell(s.row, s.col);
   };
@@ -444,9 +453,19 @@ function VersionWorkspace({
     const { pos, include, list } = startPosition(from);
     setNavInfo(include);
     setNavPos(pos);
+    setNavFocus((k) => k + 1);
     if (list[pos]) gridRef.current?.revealCell(list[pos].row, list[pos].col);
-    if (editMode) return;
     setEditMode(true);
+    prefillChunk();
+  };
+
+  /**
+   * 지금 구간에서 확실히 고칠 수 있는 셀을 제안 값으로 미리 바꿔 둔다. 구간마다 한 번만
+   * (수정 모드에서 다른 구간으로 옮겨 와도 그 구간에 적용되도록 — 어느 경로로 들어왔든 같은 동작)
+   */
+  const prefillChunk = () => {
+    if (!table || prefilledOffset.current === offset) return;
+    prefilledOffset.current = offset;
     const edits: { row: number; col: number; value: string }[] = [];
     for (const [key, issues] of index.byCell) {
       const [row, col] = key.split(":").map(Number);
@@ -469,6 +488,8 @@ function VersionWorkspace({
       const from = pendingStart;
       setPendingStart(null);
       startEditing(from);
+    } else if (editMode) {
+      prefillChunk(); // 수정 모드에서 구간 선택으로 옮겨 온 경우
     }
   };
 
@@ -481,6 +502,7 @@ function VersionWorkspace({
     setDeletedRows(new Set());
     setNote("");
     setNotice(null);
+    prefilledOffset.current = null; // 다시 수정을 시작하면 미리 채우기도 다시
     setGridKey((k) => k + 1); // 그리드 값을 원래대로 되돌림
   };
 
@@ -696,6 +718,7 @@ function VersionWorkspace({
             stops={stops}
             position={Math.min(navPos, Math.max(stops.length - 1, 0))}
             onMove={moveNav}
+            focusRequest={navFocus}
             includeInfo={navInfo}
             onIncludeInfo={(v) => {
               setNavInfo(v);

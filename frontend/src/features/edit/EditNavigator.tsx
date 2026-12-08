@@ -57,6 +57,8 @@ interface Props {
   stops: EditStop[];
   position: number;
   onMove: (position: number) => void;
+  /** 이 값이 바뀔 때만 입력 창에 포커스 (이전/다음·수정 시작). 표에서 셀을 골라 위치가 바뀐 경우엔 포커스를 옮기지 않는다 */
+  focusRequest: number;
   includeInfo: boolean;
   onIncludeInfo: (value: boolean) => void;
   /** 받아 둔 구간 밖에도 의심 항목이 있으면 그 수 (큰 파일) */
@@ -81,6 +83,7 @@ export function EditNavigator({
   stops,
   position,
   onMove,
+  focusRequest,
   includeInfo,
   onIncludeInfo,
   outsideCount,
@@ -93,11 +96,12 @@ export function EditNavigator({
   const input = useRef<HTMLInputElement>(null);
   const stop = stops[position] as EditStop | undefined;
 
-  // 다음 칸으로 넘어가면 입력 창에 포커스 (값 전체 선택해 바로 덮어쓸 수 있게)
+  // 이전/다음으로 넘어가면 입력 창에 포커스 (값 전체 선택해 바로 덮어쓸 수 있게).
+  // 표에서 셀을 클릭·방향키로 옮긴 경우엔 표에 포커스를 남겨 둔다 (표 안에서 계속 이동·입력)
   useEffect(() => {
     input.current?.focus();
     input.current?.select();
-  }, [position, stops]);
+  }, [focusRequest]);
 
   if (!stops.length) {
     return (

@@ -54,3 +54,45 @@ def test_judgement_rules_have_no_suggestion() -> None:
     meta = {"columns": [{"name": "총량수", "data_type": "가변문자형(VARCHAR)", "max_length": "1"}]}
     got = _suggestions("총량수\n" + "\n".join(["6"] * 30 + ["10"]) + "\n", "C003", **meta)  # 드문 1건 → 셀
     assert got == [("10", None)]
+
+
+def test_convert_format_returns_none_when_unsure() -> None:
+    assert convert_format("007", "comma") is None  # 앞자리 0 이 사라지므로 제안하지 않음
+    assert convert_format("abc", "comma") is None
+    assert convert_format("20240105", "YYYY-MM-DD") is None  # 구분자 없는 값은 나누지 않음
+    assert convert_format("2024-01-05", "YYYYMMDD") is None  # 구분자 없는 형식으로는 바꾸지 않음
+    assert convert_format("0", "comma") == "0"
+    assert convert_format("+1234.50", "comma") == "+1,234.50"
+
+
+def test_open_end_sentinel_suggests_major_year() -> None:
+    body = "\n".join(["2020-01-01,9999-12-31"] * 10 + ["2020-01-01,2199-12-31"])
+    assert _suggestions("시작,종료\n" + body + "\n", "V004") == [("2199-12-31", "9999-12-31")]
+
+
+def test_numeric_spec_comma_suggests_plain_number() -> None:
+    meta = {"columns": [{"name": "수량", "data_type": "숫자형(NUMERIC)"}]}
+    got = _suggestions("수량\n" + "\n".join(["1234"] * 30 + ['"1,234"']) + "\n", "C002", **meta)
+    assert got == [("1,234", "1234")]
+
+
+def _address(rows: list[str]) -> list[tuple[str | None, str | None]]:
+    return _suggestions("번호,주소\n" + "\n".join(f"{i},{a}" for i, a in enumerate(rows)) + "\n", "A001")
+
+
+def test_address_suggestions() -> None:
+    # 시와 구 붙여쓰기 → 띄어쓰기
+    assert _address(["경기 수원시 장안구 정자동"] * 6 + ["경기 수원시장안구 영화동"]) == [
+        ("경기 수원시장안구 영화동", "경기 수원시 장안구 영화동"),
+    ]
+    # 시도명과 시군구 붙여쓰기
+    assert _address(["경북 상주시 무양동"] * 6 + ["경북상주시 함창읍"]) == [("경북상주시 함창읍", "경북 상주시 함창읍")]
+    # 시도명 없음 (시도가 하나로 정해지면 앞에 붙임, 시·구 붙여쓰기도 함께)
+    assert _address(["경기 수원시 장안구 정자동"] * 6 + ["수원시장안구 영화동", "상주시 무양동"]) == [
+        ("수원시장안구 영화동", "경기 수원시 장안구 영화동"),
+        ("상주시 무양동", "경북 상주시 무양동"),
+    ]
+    # 시도명 표기 혼용 → 컬럼의 주된 표기로
+    assert _address(["경상북도 상주시 무양동"] * 6 + ["경북 상주시 함창읍"]) == [
+        ("경북 상주시 함창읍", "경상북도 상주시 함창읍"),
+    ]

@@ -240,6 +240,8 @@ class PhoneFormatRule(Rule):
 docker compose run --rm --no-deps backend sh -c "pytest -q && ruff check app tests"
 # DB 스키마 변경 후 마이그레이션 생성
 docker compose run --rm backend alembic revision --autogenerate -m "설명"
+# 프론트 테스트(vitest)·타입 검사
+cd frontend; npm test; npm run typecheck
 # 프론트 개발 서버 (핫리로드, /api 는 localhost:8000 으로 프록시)
 cd frontend; npm install; npm run dev
 ```

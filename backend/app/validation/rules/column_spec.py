@@ -293,8 +293,9 @@ class SpecFormatRule(Rule):
                 if not matcher.check(v):
                     bad.append((r, raw))
 
-            # 정의 문제로 볼 근거가 되는 위반(wide). 숫자 자릿수 마스크에서 과반이 아니면, 자릿수만 넘친 숫자만 근거로 삼는다:
-            # 숫자가 아닌 값(문자형 컬럼의 '미정' 등)은 정의가 좁은 게 아니라 형식 자체가 틀린 것이라 셀마다 표시
+            # 정의 문제로 볼 근거가 되는 위반(wide). 숫자 자릿수 마스크에서 과반이 아니면,
+            # 자릿수만 넘친 숫자만 근거로 삼는다. 숫자가 아닌 값(문자형 컬럼의 '미정' 등)은
+            # 정의가 좁은 게 아니라 형식 자체가 틀린 것이라 셀마다 표시
             wide: list[tuple[int, str]] = []
             reason: str | None = None
             if _column_wide(ctx, len(bad), len(checked)):

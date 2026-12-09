@@ -33,8 +33,9 @@ export function IssuePanel({ datasetId, data, onSelect, onStartEdit, focus, onCl
   const [rule, setRule] = useState<string>("");
   const [showDismissed, setShowDismissed] = useState(false);
   const [limit, setLimit] = useState(PAGE);
-  // 검토해제 사유를 입력받는 중인 이슈 (null 이면 입력 창을 닫아 둠)
-  const [pending, setPending] = useState<number[] | null>(null);
+  // 검토해제 사유를 입력받는 중인 이슈와 입력 창 위치 (null 이면 닫아 둠).
+  // 한 건이면 그 항목 바로 아래, '보이는 항목 모두'면 그 버튼이 있는 위쪽에 띄운다
+  const [pending, setPending] = useState<{ ids: number[]; at: number | "bulk" } | null>(null);
   const [reason, setReason] = useState("");
   const dismiss = useDismiss(datasetId);
 
@@ -89,24 +90,60 @@ export function IssuePanel({ datasetId, data, onSelect, onStartEdit, focus, onCl
   };
 
   /** 검토해제는 사유를 받는 입력 창을 연다. 해제 취소는 바로 처리 */
-  const setDismissed = (ids: number[], value: boolean) => {
+  const setDismissed = (ids: number[], value: boolean, at: number | "bulk") => {
     if (!value) {
       dismiss.mutate({ ids, dismiss: false });
       return;
     }
     setReason("");
-    setPending(ids);
+    setPending({ ids, at });
   };
 
   const confirmDismiss = () => {
     if (!pending) return;
     dismiss.mutate(
-      { ids: pending, dismiss: true, reason: reason.trim() || undefined },
+      { ids: pending.ids, dismiss: true, reason: reason.trim() || undefined },
       { onSuccess: () => setPending(null) },
     );
   };
 
   const truncated = data?.run?.summary.truncated ?? {};
+
+  const dismissForm = pending && (
+    <form
+      className="dismiss-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        confirmDismiss();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setPending(null);
+      }}
+    >
+      <label htmlFor="dismiss-reason">
+        {pending.ids.length > 1
+          ? `${pending.ids.length.toLocaleString("ko-KR")}건을 '문제 아님'으로 검토해제합니다.`
+          : "'문제 아님'으로 검토해제합니다."}{" "}
+        사유 (선택)
+      </label>
+      <input
+        id="dismiss-reason"
+        className="input"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="예: 원래 비워 두는 컬럼"
+        autoFocus
+      />
+      <div className="dismiss-form-actions">
+        <button type="submit" className="btn primary small" disabled={dismiss.isPending}>
+          {dismiss.isPending ? "처리 중…" : "검토해제"}
+        </button>
+        <button type="button" className="btn ghost small" onClick={() => setPending(null)}>
+          취소
+        </button>
+      </div>
+    </form>
+  );
 
   return (
     <aside className="issue-panel" aria-label="정합성 의심 항목">
@@ -172,7 +209,7 @@ export function IssuePanel({ datasetId, data, onSelect, onStartEdit, focus, onCl
                 <button
                   className="btn ghost small-btn"
                   disabled={dismiss.isPending}
-                  onClick={() => setDismissed(filtered.map((i) => i.id), !showDismissed)}
+                  onClick={() => setDismissed(filtered.map((i) => i.id), !showDismissed, "bulk")}
                   title="현재 필터에 보이는 항목 전체에 적용"
                 >
                   {showDismissed
@@ -183,41 +220,7 @@ export function IssuePanel({ datasetId, data, onSelect, onStartEdit, focus, onCl
             </div>
           </>
         )}
-        {pending && (
-          <form
-            className="dismiss-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              confirmDismiss();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setPending(null);
-            }}
-          >
-            <label htmlFor="dismiss-reason">
-              {pending.length > 1
-                ? `${pending.length.toLocaleString("ko-KR")}건을 '문제 아님'으로 검토해제합니다.`
-                : "'문제 아님'으로 검토해제합니다."}{" "}
-              사유 (선택)
-            </label>
-            <input
-              id="dismiss-reason"
-              className="input"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="예: 원래 비워 두는 컬럼"
-              autoFocus
-            />
-            <div className="dismiss-form-actions">
-              <button type="submit" className="btn primary small" disabled={dismiss.isPending}>
-                {dismiss.isPending ? "처리 중…" : "검토해제"}
-              </button>
-              <button type="button" className="btn ghost small" onClick={() => setPending(null)}>
-                취소
-              </button>
-            </div>
-          </form>
-        )}
+        {pending?.at === "bulk" && dismissForm}
         {dismiss.error && (
           <p className="error-text small" role="alert">
             {dismiss.error.message}
@@ -273,11 +276,12 @@ export function IssuePanel({ datasetId, data, onSelect, onStartEdit, focus, onCl
                   checked={i.dismissed}
                   disabled={dismiss.isPending}
                   aria-label={`${i.rule_code} ${location(i)} 검토해제`}
-                  onChange={(e) => setDismissed([i.id], e.target.checked)}
+                  onChange={(e) => setDismissed([i.id], e.target.checked, i.id)}
                 />
                 검토해제
               </label>
             </div>
+            {pending?.at === i.id && dismissForm}
           </li>
         ))}
       </ul>

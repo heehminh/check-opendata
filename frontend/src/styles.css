@@ -479,6 +479,8 @@ main:focus { outline: none; }
 .dismiss-form { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; background: var(--surface-2); }
 .dismiss-form label { font-size: 13px; font-weight: 600; }
 .dismiss-form-actions { display: flex; gap: 6px; }
+/* 한 건 검토해제: 체크한 항목 바로 아래에 붙여 띄운다 */
+.issue-row .dismiss-form { margin: 4px 0 6px; border: 1px solid var(--border); }
 .notice { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 12px; border-radius: 8px; background: var(--primary-weak); }
 
 /* 오른쪽 패널: 두 탭 내용을 모두 두고 숨김으로 전환 */

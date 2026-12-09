@@ -122,8 +122,12 @@ def test_delay_or_adjustment_columns_are_not_assumed_quantities() -> None:
     issues = validate(read_csv(_csv("발생지연시간수\n" + "\n".join(common) + "\n")), Settings()).issues
     assert not [i for i in issues if i.rule_code == "V007"]
     rare = [str(i % 30 + 1) for i in range(300)] + ["-1"]  # 음수가 드묾(0.3%) → 경고
-    issues = validate(read_csv(_csv("조정시간수\n" + "\n".join(rare) + "\n")), Settings()).issues
+    issues = validate(read_csv(_csv("발생지연시간수\n" + "\n".join(rare) + "\n")), Settings()).issues
     assert [i.severity for i in issues if i.rule_code == "V007"] == ["warning"]
+    # 조정·보정 컬럼은 수량·건수라도 음수가 정상 (깎는 조정) → 드물어도 표시하지 않음
+    for name in ("조정시간수", "조정 배분 량수", "보정건수"):
+        issues = validate(read_csv(_csv(f"{name}\n" + "\n".join(rare) + "\n")), Settings()).issues
+        assert not [i for i in issues if i.rule_code == "V007"], name
 
 
 def test_code_column_mismatch_is_warning() -> None:

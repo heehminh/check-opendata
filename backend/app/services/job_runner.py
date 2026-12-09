@@ -13,10 +13,10 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.db.models import Dataset, DatasetVersion, Job, JobKind, JobStatus
+from app.db.models import Dataset, Job, JobKind, JobStatus
 from app.db.session import session_scope
 from app.services import catalog_service, review_service
-from app.services.version_service import load_table, run_validation
+from app.services.version_service import current_originals, load_table, run_validation
 from app.sources import create_source
 from app.sources.base import DataSource, SourceFileUnavailable
 
@@ -119,25 +119,27 @@ def _review_all(
 
 
 def _revalidate_all(job_id: int, source: DataSource) -> dict[str, int]:
+    """데이터셋마다 최신 포털 원본의 표 전부(ZIP 이면 그 안의 표마다)를 다시 검증."""
     with session_scope() as db:
         targets = list(
             db.scalars(
-                select(Dataset.current_version_id)
+                select(Dataset.id)
                 .where(Dataset.source == source.name, Dataset.current_version_id.is_not(None))
                 .order_by(Dataset.id)
             )
         )
     result = {"total": len(targets), "done": 0, "failed": 0}
     _update(job_id, progress_total=len(targets), progress_done=0, message="재검증 중")
-    for n, version_id in enumerate(targets, start=1):
+    for n, dataset_id in enumerate(targets, start=1):
         try:
             with session_scope() as db:
-                version = db.get(DatasetVersion, version_id)
-                assert version is not None
-                run_validation(db, version, load_table(version, source))
+                ds = db.get(Dataset, dataset_id)
+                assert ds is not None
+                for version in current_originals(db, ds):
+                    run_validation(db, version, load_table(version, source))
             result["done"] += 1
         except Exception:
-            log.exception("버전 %s 재검증 실패", version_id)
+            log.exception("데이터셋 %s 재검증 실패", dataset_id)
             result["failed"] += 1
         _update(job_id, progress_done=n, stats={"revalidate": dict(result)})
     return result

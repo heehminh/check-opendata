@@ -36,7 +36,12 @@ export interface Version {
   kind: "original" | "revision";
   parent_id: number | null;
   note: string | null;
+  /** 포털에서 받은 파일 이름 (ZIP 이면 ZIP 이름). 수정본은 내려받을 CSV 이름 */
   file_name: string;
+  /** ZIP 안의 표면 그 경로 (수정본은 고친 원본의 경로를 물려받음). null 이면 파일이 곧 표 */
+  member_path: string | null;
+  /** 화면에 보여 줄 표 이름 */
+  table_name: string;
   encoding: string;
   sha256: string;
   size_bytes: number;
@@ -64,14 +69,19 @@ export interface DatasetListItem {
   manual_checked_at: string | null;
   /** 체크가 있고, 그 뒤 포털 파일이 수정되지 않았으면 true */
   manual_check_current: boolean;
-  current_run: RunSummary | null;
+  /** 최신 포털 원본(ZIP 이면 그 안의 표 전부)의 이슈 수 합. 검증 전이면 null */
+  issue_counts: IssueCountsData | null;
 }
+
+export type IssueCountsData = Pick<RunSummary, "error_count" | "warning_count" | "info_count">;
 
 export interface DatasetDetail extends DatasetListItem {
   list_type: string | null;
   portal_created_on: string | null;
   portal_meta: { detail?: PortalDetail; listing?: Record<string, unknown>; delisted?: boolean };
   current_version_id: number | null;
+  /** 최신 포털 원본의 표 버전 id (ZIP 이면 그 안의 표마다 하나, 경로 순) */
+  current_version_ids: number[];
   versions: Version[];
 }
 

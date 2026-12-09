@@ -1,7 +1,8 @@
 """ORM 모델.
 
 - Dataset: 포털에 공개된 데이터셋 1건 (목록 메타 + 검토 상태)
-- DatasetVersion: 데이터셋의 파일 1개 버전. 포털 원본(original) 또는 사용자가 고친 수정본(revision)
+- DatasetVersion: 데이터셋의 표 1개 버전. 포털 원본(original) 또는 사용자가 고친 수정본(revision).
+  포털 파일이 ZIP 이면 그 안의 표마다 원본 버전이 하나씩 생긴다 (member_path)
 - ValidationRun / Issue: 버전 하나를 검증한 결과
 - Job: 수집·검토 작업 실행 이력
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
+from pathlib import PurePosixPath
 from typing import Any
 
 from sqlalchemy import (
@@ -102,17 +104,28 @@ class Dataset(TimestampMixin, Base):
         ForeignKey("dataset_versions.id", use_alter=True, ondelete="SET NULL")
     )
     current_version: Mapped[DatasetVersion | None] = relationship(foreign_keys=[current_version_id])
-    # current_version(최신 포털 원본)에 대한 최신 검증 결과. 목록 화면에서 이슈 수를 바로 보여주기 위함
-    current_run_id: Mapped[int | None] = mapped_column(
-        ForeignKey("validation_runs.id", use_alter=True, ondelete="SET NULL")
-    )
-    current_run: Mapped[ValidationRun | None] = relationship(foreign_keys=[current_run_id])
+    # 최신 포털 원본(ZIP 이면 그 안의 표 전부)의 최신 검증 결과를 합친 심각도별 이슈 수 (검토해제 제외).
+    # 목록 화면에서 바로 보여주고 정렬하기 위해 저장해 둔다. 검증한 적이 없으면 None
+    # (version_service.refresh_dataset_counts 가 갱신)
+    error_count: Mapped[int | None] = mapped_column(Integer)
+    warning_count: Mapped[int | None] = mapped_column(Integer)
+    info_count: Mapped[int | None] = mapped_column(Integer)
     versions: Mapped[list[DatasetVersion]] = relationship(
         back_populates="dataset",
         foreign_keys="DatasetVersion.dataset_id",
         order_by="DatasetVersion.id.desc()",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def issue_counts(self) -> dict[str, int] | None:
+        if self.error_count is None:
+            return None
+        return {
+            "error_count": self.error_count,
+            "warning_count": self.warning_count or 0,
+            "info_count": self.info_count or 0,
+        }
 
     @property
     def manual_check_current(self) -> bool:
@@ -129,7 +142,13 @@ class DatasetVersion(Base):
     kind: Mapped[str] = mapped_column(String(20))
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("dataset_versions.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(Text)
+    # 포털에서 받은 파일 이름 (ZIP 이면 ZIP 이름). 수정본은 내려받을 CSV 이름
     file_name: Mapped[str] = mapped_column(Text)
+    # ZIP 안의 표면 그 경로. 수정본은 고친 원본의 경로를 물려받는다 (같은 표의 버전끼리 묶고 검토해제를 공유)
+    member_path: Mapped[str | None] = mapped_column(Text)
+    # ZIP 안의 표인 포털 원본: ZIP 파일 전체의 sha256. 같은 다운로드에서 나온 표끼리 같은 값
+    # (sha256 은 표 파일 자체의 값)
+    container_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
     encoding: Mapped[str] = mapped_column(String(30))
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     storage_key: Mapped[str] = mapped_column(Text)
@@ -143,6 +162,16 @@ class DatasetVersion(Base):
     runs: Mapped[list[ValidationRun]] = relationship(
         back_populates="version", order_by="ValidationRun.id.desc()", cascade="all, delete-orphan"
     )
+
+    @property
+    def ext(self) -> str:
+        """표 파일의 형식 (저장 키의 확장자. ZIP 안의 표면 그 표의 형식, 수정본은 csv)."""
+        return PurePosixPath(self.storage_key).suffix.lstrip(".").lower() or "csv"
+
+    @property
+    def table_name(self) -> str:
+        """화면에 보여 줄 표 이름: ZIP 안의 표면 파일 이름, 아니면 포털 파일 이름."""
+        return PurePosixPath(self.member_path).name if self.member_path else self.file_name
 
 
 class ValidationRun(Base):

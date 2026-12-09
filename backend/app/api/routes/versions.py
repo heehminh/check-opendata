@@ -19,7 +19,7 @@ from app.api.schemas import (
     TableOut,
     VersionOut,
 )
-from app.db.models import DatasetVersion, Issue, ValidationRun
+from app.db.models import DatasetVersion, Issue, ValidationRun, VersionKind
 from app.parsing.csv_io import write_csv
 from app.services import dismissal_service, excel_service, revision_service
 from app.services.version_service import load_table, run_validation
@@ -160,7 +160,7 @@ def export_xlsx(db: DB, version_id: int) -> Response:
     issues = db.scalars(select(Issue).where(Issue.run_id == run.id)).all() if run else []
     dismissed = set(dismissal_service.dismissed_fingerprints(db, version.dataset_id))
     content = excel_service.export_xlsx(load_table(version), issues, dismissed)
-    name = f"{PurePath(version.file_name).stem}_검토결과.xlsx"
+    name = f"{PurePath(version.table_name).stem}_검토결과.xlsx"
     return _download(content, name, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
@@ -172,7 +172,9 @@ def export_csv(db: DB, version_id: int, encoding: Literal["original", "utf-8", "
         content = write_csv(table, None if encoding == "original" else encoding)
     except UnicodeEncodeError as exc:
         raise HTTPException(400, "CP949로 표현할 수 없는 문자가 있습니다. UTF-8로 내려받으세요.") from exc
-    return _download(content, version.file_name, "text/csv")
+    # ZIP 안의 dbf 등도 CSV 로 내려주므로 확장자를 csv 로. 수정본은 이미 '..._수정본.csv'
+    name = version.file_name if version.kind == VersionKind.REVISION else f"{PurePath(version.table_name).stem}.csv"
+    return _download(content, name, "text/csv")
 
 
 def _version_out(db: DB, version: DatasetVersion) -> VersionOut:

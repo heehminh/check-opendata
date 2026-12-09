@@ -209,7 +209,7 @@ function DatasetTable({
                 <td>{formatDateTime(d.last_reviewed_at)}</td>
                 <td>{formatDate(d.reviewed_portal_updated_on)}</td>
                 <td>
-                  <IssueCounts run={d.current_run} />
+                  <IssueCounts run={d.issue_counts} />
                 </td>
               </tr>
             ))}

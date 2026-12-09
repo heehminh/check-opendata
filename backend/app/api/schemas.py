@@ -29,6 +29,9 @@ class VersionOut(ORMModel):
     parent_id: int | None
     note: str | None
     file_name: str
+    # ZIP 안의 표면 그 경로 (수정본은 고친 원본의 경로). None 이면 파일이 곧 표
+    member_path: str | None
+    table_name: str
     encoding: str
     sha256: str
     size_bytes: int
@@ -39,6 +42,14 @@ class VersionOut(ORMModel):
     latest_run: RunSummary | None = None
     # 서버가 파일을 보관하는지. False 면 수정본을 바로 내려받아야 한다 (settings.store_files)
     content_kept: bool = Field(default_factory=lambda: get_settings().store_files)
+
+
+class IssueCounts(BaseModel):
+    """최신 포털 원본(ZIP 이면 그 안의 표 전부)의 심각도별 이슈 수 합 (검토해제 제외)."""
+
+    error_count: int
+    warning_count: int
+    info_count: int
 
 
 class DatasetListItem(ORMModel):
@@ -55,7 +66,7 @@ class DatasetListItem(ORMModel):
     last_error: str | None
     manual_checked_at: datetime | None
     manual_check_current: bool
-    current_run: RunSummary | None
+    issue_counts: IssueCounts | None
 
 
 class ManualCheckRequest(BaseModel):
@@ -105,6 +116,8 @@ class DatasetDetail(DatasetListItem):
     portal_created_on: date | None
     portal_meta: dict[str, Any]
     current_version_id: int | None
+    # 최신 포털 원본의 표 버전 id (보통 1개, ZIP 이면 그 안의 표마다 1개. 표 경로 순)
+    current_version_ids: list[int] = []
     versions: list[VersionOut]
 
 

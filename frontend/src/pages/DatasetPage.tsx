@@ -23,6 +23,7 @@ import { buildStops, EditNavigator } from "@/features/edit/EditNavigator";
 import { autoFixSuggestion, buildIssueIndex, cellKey } from "@/features/issues/issueIndex";
 import { type CellFocus, IssuePanel } from "@/features/issues/IssuePanel";
 import { type NoteTarget, NotesCard } from "@/features/notes/NotesCard";
+import { listTables, sameTable } from "@/features/tables/tableOptions";
 import { displayRow, formatBytes, formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { rememberViewed } from "@/lib/navMemory";
 
@@ -74,7 +75,8 @@ function DatasetView({ dataset }: { dataset: DatasetDetail }) {
   const [params, setParams] = useSearchParams();
   // 저장·업로드·재검증 결과를 낭독기에 알리는 영역 (버전이 바뀌면 VersionWorkspace 가 새로 만들어지므로 여기 둔다)
   const [announcement, setAnnouncement] = useState("");
-  const versionId = Number(params.get("v")) || dataset.current_version_id || dataset.versions[0]?.id;
+  const versionId =
+    Number(params.get("v")) || dataset.current_version_ids[0] || dataset.current_version_id || dataset.versions[0]?.id;
   const version = dataset.versions.find((v) => v.id === versionId);
   const selectVersion = (vid: number) => setParams({ v: String(vid) }, { replace: true });
 
@@ -218,7 +220,7 @@ function ReviewButton({ datasetId, onAnnounce }: { datasetId: number; onAnnounce
 
 function versionLabel(v: Version, dataset: DatasetDetail) {
   const base = v.kind === "original" ? "포털 원본" : "수정본";
-  const current = v.id === dataset.current_version_id ? " (최신 원본)" : "";
+  const current = dataset.current_version_ids.includes(v.id) ? " (최신 원본)" : "";
   return `#${v.id} ${base}${current} · ${formatDateTime(v.created_at)}`;
 }
 
@@ -561,6 +563,12 @@ function VersionWorkspace({
   };
 
   const dirty = pendingEdits.size + deletedRows.size;
+  // ZIP 처럼 표가 여러 개면 표를 먼저 고르고, 버전 목록은 그 표의 버전만
+  const tables = useMemo(() => listTables(dataset), [dataset]);
+  const tableVersions = useMemo(
+    () => dataset.versions.filter((v) => sameTable(v, version)),
+    [dataset.versions, version],
+  );
   const run = issuesData?.run ?? null;
 
   // 오른쪽 패널 탭: 방향키·Home·End 로 이동 (ARIA tabs 패턴)
@@ -582,6 +590,26 @@ function VersionWorkspace({
     <>
       <section className="card version-bar">
         <div className="version-row">
+          {tables.length > 1 && (
+            <label className="field">
+              <span>표 ({tables.length}개)</span>
+              <select
+                className="input"
+                value={version.member_path ?? ""}
+                onChange={(e) => {
+                  const t = tables.find((x) => x.member === e.target.value);
+                  if (t) onSelectVersion(t.versionId);
+                }}
+                disabled={dirty > 0}
+              >
+                {tables.map((t) => (
+                  <option key={t.member} value={t.member}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="field">
             <span>버전</span>
             <select
@@ -590,7 +618,7 @@ function VersionWorkspace({
               onChange={(e) => onSelectVersion(Number(e.target.value))}
               disabled={dirty > 0}
             >
-              {dataset.versions.map((v) => (
+              {tableVersions.map((v) => (
                 <option key={v.id} value={v.id}>
                   {versionLabel(v, dataset)}
                 </option>
@@ -598,7 +626,10 @@ function VersionWorkspace({
             </select>
           </label>
           <div className="version-facts">
-            <span>{version.file_name}</span>
+            <span>{version.table_name}</span>
+            {version.member_path && version.kind === "original" && (
+              <span className="muted">{version.file_name} 안의 표</span>
+            )}
             <span className="muted">
               {formatNumber(version.row_count)}행 × {version.column_count}열 · {version.encoding.toUpperCase()} ·{" "}
               {formatBytes(version.size_bytes)}

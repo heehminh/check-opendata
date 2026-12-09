@@ -1,4 +1,4 @@
-import type { ReviewStatus, RunSummary, Severity } from "@/api/types";
+import type { IssueCountsData, ReviewStatus, Severity } from "@/api/types";
 import { SEVERITY_LABEL, STATUS_LABEL } from "@/lib/labels";
 
 export function StatusBadge({ status }: { status: ReviewStatus }) {
@@ -15,7 +15,7 @@ export function SeverityBadge({ severity, count }: { severity: Severity; count?:
 }
 
 /** 검증 결과 요약: 0인 항목은 흐리게 */
-export function IssueCounts({ run }: { run: RunSummary | null }) {
+export function IssueCounts({ run }: { run: IssueCountsData | null }) {
   if (!run) return <span className="muted">—</span>;
   const items: [Severity, number][] = [
     ["error", run.error_count],

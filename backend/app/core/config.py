@@ -25,8 +25,8 @@ class Settings(BaseSettings):
     korail_base_url: str = "https://info.korail.com"
     datagokr_base_url: str = "https://www.data.go.kr"
 
-    # 검토 대상 확장자 (지금은 csv만)
-    target_extensions: list[str] = ["csv"]
+    # 검토 대상 확장자. zip 은 그 안의 표(CSV·DBF)를 하나씩 검토한다 (app/parsing/archive.py)
+    target_extensions: list[str] = ["csv", "zip"]
 
     # 스케줄러
     scheduler_enabled: bool = True

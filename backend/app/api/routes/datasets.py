@@ -17,8 +17,9 @@ from app.api.schemas import (
     StatusSummary,
     VersionOut,
 )
-from app.db.models import Dataset, DatasetVersion, IssueDismissal, Job, ValidationRun
+from app.db.models import Dataset, DatasetVersion, IssueDismissal, Job
 from app.services import dismissal_service, job_runner, manual_check_service
+from app.services.version_service import current_originals
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 summary_router = APIRouter(tags=["summary"])
@@ -34,11 +35,11 @@ def get_summary(db: DB) -> StatusSummary:
     )
     totals = db.execute(
         select(
-            func.coalesce(func.sum(ValidationRun.error_count), 0),
-            func.coalesce(func.sum(ValidationRun.warning_count), 0),
-            func.coalesce(func.sum(ValidationRun.info_count), 0),
-            func.count().filter(ValidationRun.error_count > 0),
-        ).join(Dataset, Dataset.current_run_id == ValidationRun.id)
+            func.coalesce(func.sum(Dataset.error_count), 0),
+            func.coalesce(func.sum(Dataset.warning_count), 0),
+            func.coalesce(func.sum(Dataset.info_count), 0),
+            func.count().filter(Dataset.error_count > 0),
+        )
     ).one()
     last_job = db.scalar(select(Job).order_by(Job.id.desc()).limit(1))
     return StatusSummary(
@@ -63,7 +64,7 @@ def list_datasets(
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=500),
 ) -> Page[DatasetListItem]:
-    stmt = select(Dataset).outerjoin(ValidationRun, Dataset.current_run_id == ValidationRun.id)
+    stmt = select(Dataset)
     if status:
         stmt = stmt.where(Dataset.review_status.in_(status))
     if ext:
@@ -72,9 +73,9 @@ def list_datasets(
         like = f"%{q}%"
         stmt = stmt.where(or_(Dataset.title.ilike(like), Dataset.external_id == q, Dataset.category.ilike(like)))
     if has_errors is True:
-        stmt = stmt.where(ValidationRun.error_count > 0)
+        stmt = stmt.where(Dataset.error_count > 0)
     elif has_errors is False:
-        stmt = stmt.where(or_(ValidationRun.error_count == 0, ValidationRun.id.is_(None)))
+        stmt = stmt.where(or_(Dataset.error_count == 0, Dataset.error_count.is_(None)))
     if manual_checked is True:
         stmt = stmt.where(manual_check_service.current_clause())
     elif manual_checked is False:
@@ -85,11 +86,11 @@ def list_datasets(
     order = {
         "updated": [Dataset.portal_updated_on.desc().nulls_last()],
         "reviewed": [Dataset.last_reviewed_at.desc().nulls_last()],
-        "errors": [ValidationRun.error_count.desc().nulls_last(), ValidationRun.warning_count.desc().nulls_last()],
+        "errors": [Dataset.error_count.desc().nulls_last(), Dataset.warning_count.desc().nulls_last()],
         "title": [Dataset.title],
     }[sort] + [Dataset.id]
     rows = db.scalars(
-        stmt.options(selectinload(Dataset.current_run)).order_by(*order).offset((page - 1) * size).limit(size)
+        stmt.order_by(*order).offset((page - 1) * size).limit(size)
     ).all()
     return Page(items=[DatasetListItem.model_validate(r) for r in rows], total=total, page=page, size=size)
 
@@ -104,6 +105,7 @@ def get_dataset(db: DB, dataset_id: int) -> DatasetDetail:
         .order_by(DatasetVersion.id.desc())
     ).all()
     detail = DatasetDetail.model_validate(ds)
+    detail.current_version_ids = [v.id for v in current_originals(db, ds)]
     detail.versions = [
         VersionOut.model_validate(v).model_copy(
             update={"latest_run": RunSummary.model_validate(v.runs[0]) if v.runs else None}
